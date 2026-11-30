@@ -1,52 +1,86 @@
 import React, { useState } from 'react';
-import { Calendar, Clock, MapPin, Users, BookOpen, Plus, CheckCircle2 } from 'lucide-react';
+import { Calendar, Clock, MapPin, Users, BookOpen, Plus, CheckCircle2, Trash2 } from 'lucide-react'; // [CHANGED] added Trash2
 import { useAppDispatch, useAppSelector } from '../../store';
-import { setSelectedDay, addSession } from '../../store/scheduleSlice';
+// [CHANGED] was addSession (local only). Now POST / DELETE /teacher/schedule
+import { setSelectedDay, addScheduleSlotApi, removeScheduleSlotApi } from '../../store/scheduleSlice';
+import { errorMessage } from '../../api/client'; // [ADDED]
 import { Badge } from '../../components/common/Badge';
 import { Modal } from '../../components/common/Modal';
 
 export const TeacherScheduleView: React.FC = () => {
   const dispatch = useAppDispatch();
-  const { sessions, selectedDay } = useAppSelector((state) => state.schedule);
-  const { currentUser } = useAppSelector((state) => state.auth);
+  // [CHANGED] sessions are the weekly slots from GET /teacher/schedule; teacherClasses from GET /teacher/classes
+  const { sessions, selectedDay, teacherClasses, loading, error } = useAppSelector((state) => state.schedule);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
-  const [newSubject, setNewSubject] = useState('Quantum Physics');
-  const [newBatch, setNewBatch] = useState('Batch Alpha (2026)');
+  const [newClassId, setNewClassId] = useState(''); // [ADDED] replaces the made-up subject / batch pickers
   const [newDay, setNewDay] = useState('Monday');
-  const [newStart, setNewStart] = useState('09:00 AM');
-  const [newEnd, setNewEnd] = useState('10:30 AM');
-  const [newRoom, setNewRoom] = useState('Hall B-201');
+  const [newStart, setNewStart] = useState('09:00'); // [CHANGED] 24h value from <input type="time">
+  const [newEnd, setNewEnd] = useState('10:30');
+  const [newRoom, setNewRoom] = useState('');
+  const [saving, setSaving] = useState(false); // [ADDED]
+  const [formError, setFormError] = useState<string | null>(null); // [ADDED]
+  const [removingId, setRemovingId] = useState<string | null>(null); // [ADDED]
 
-  const days = ['All', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  // [CHANGED] weekend added: many tuition classes run on Saturday and Sunday
+  const days = ['All', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+  // [ADDED] open the modal with the first class preselected
+  const openAddModal = () => {
+    const first = teacherClasses[0];
+    setNewClassId(first?.id ?? '');
+    setNewRoom(first?.hall ?? '');
+    setNewTitle('');
+    setFormError(null);
+    setIsModalOpen(true);
+  };
 
   const filteredSessions = sessions.filter((s) => {
     const matchesDay = selectedDay === 'All' || s.dayOfWeek === selectedDay;
     return matchesDay;
   });
 
-  const handleAddClass = (e: React.FormEvent) => {
+  // [CHANGED] POST /teacher/schedule. The server rejects overlapping slots and end times before start times.
+  const handleAddClass = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle) return;
+    if (!newClassId) {
+      setFormError('You have no class assigned yet. Ask the institute office to assign one.');
+      return;
+    }
+    setSaving(true);
+    setFormError(null);
+    try {
+      await dispatch(
+        addScheduleSlotApi({
+          classId: newClassId,
+          title: newTitle,
+          dayOfWeek: newDay,
+          startTime: newStart,
+          endTime: newEnd,
+          room: newRoom,
+        })
+      ).unwrap();
+      setIsModalOpen(false);
+      setNewTitle('');
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
 
-    dispatch(
-      addSession({
-        title: newTitle,
-        subject: newSubject,
-        teacherName: currentUser.name,
-        teacherId: currentUser.id,
-        batch: newBatch,
-        dayOfWeek: newDay,
-        startTime: newStart,
-        endTime: newEnd,
-        room: newRoom,
-        status: 'Upcoming',
-        color: 'border-l-indigo-600 bg-indigo-50/60 text-indigo-900',
-      })
-    );
-    setIsModalOpen(false);
-    setNewTitle('');
+  // [ADDED] DELETE /teacher/schedule/{id}
+  const handleRemove = async (id: string, title: string) => {
+    if (!window.confirm(`Remove "${title}" from the weekly timetable?`)) return;
+    setRemovingId(id);
+    try {
+      await dispatch(removeScheduleSlotApi(id)).unwrap();
+    } catch (err) {
+      alert(errorMessage(err));
+    } finally {
+      setRemovingId(null);
+    }
   };
 
   return (
@@ -62,7 +96,7 @@ export const TeacherScheduleView: React.FC = () => {
         </div>
 
         <button
-          onClick={() => setIsModalOpen(true)}
+          onClick={openAddModal} // [CHANGED]
           className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs sm:text-sm rounded-xl transition-all shadow-md shadow-indigo-600/20 flex items-center gap-2 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
@@ -86,6 +120,22 @@ export const TeacherScheduleView: React.FC = () => {
           </button>
         ))}
       </div>
+
+      {/* [ADDED] loading / error / empty states */}
+      {error && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-xs sm:text-sm font-semibold text-rose-700">
+          {error}
+        </div>
+      )}
+      {!error && filteredSessions.length === 0 && (
+        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
+          {loading
+            ? 'Loading timetable…'
+            : selectedDay === 'All'
+            ? 'Your weekly timetable is empty. Use "Add Schedule Slot" to add your first lecture.'
+            : `No lectures on ${selectedDay}.`}
+        </div>
+      )}
 
       {/* Sessions Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -143,9 +193,16 @@ export const TeacherScheduleView: React.FC = () => {
             </div>
 
             <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-              <span className="text-slate-400">Duration: 90 mins</span>
-              <button className="text-indigo-600 hover:text-indigo-800 font-semibold">
-                Class Details →
+              {/* [CHANGED] real duration (was always "90 mins") */}
+              <span className="text-slate-400">Duration: {session.durationMinutes ?? '—'} mins</span>
+              {/* [CHANGED] was a "Class Details" button that did nothing */}
+              <button
+                onClick={() => handleRemove(session.id, session.title)}
+                disabled={removingId === session.id}
+                className="text-rose-500 hover:text-rose-700 disabled:opacity-50 font-semibold flex items-center gap-1"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {removingId === session.id ? 'Removing…' : 'Remove'}
               </button>
             </div>
           </div>
@@ -161,14 +218,36 @@ export const TeacherScheduleView: React.FC = () => {
         maxWidth="md"
       >
         <form onSubmit={handleAddClass} className="space-y-4">
+          {/* [ADDED] the slot belongs to one of the teacher's real classes */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Lecture Title *
+              Class *
+            </label>
+            <select
+              value={newClassId}
+              onChange={(e) => {
+                setNewClassId(e.target.value);
+                const cls = teacherClasses.find((c) => c.id === e.target.value);
+                if (cls) setNewRoom(cls.hall);
+              }}
+              className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            >
+              {teacherClasses.length === 0 && <option value="">No class assigned</option>}
+              {teacherClasses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.subject} • {c.batch}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Lecture Title {/* [CHANGED] optional: the class name is used when empty */}
             </label>
             <input
               type="text"
-              required
-              placeholder="e.g. Statistical Mechanics Lab"
+              placeholder="e.g. Statistical Mechanics Lab (leave empty to use the class name)"
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
               className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 font-semibold"
@@ -185,7 +264,7 @@ export const TeacherScheduleView: React.FC = () => {
                 onChange={(e) => setNewDay(e.target.value)}
                 className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               >
-                {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d) => (
+                {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((d) => (
                   <option key={d} value={d}>
                     {d}
                   </option>
@@ -212,10 +291,10 @@ export const TeacherScheduleView: React.FC = () => {
                 Start Time
               </label>
               <input
-                type="text"
+                type="time" // [CHANGED] was free text
+                required
                 value={newStart}
                 onChange={(e) => setNewStart(e.target.value)}
-                placeholder="09:00 AM"
                 className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
@@ -224,14 +303,21 @@ export const TeacherScheduleView: React.FC = () => {
                 End Time
               </label>
               <input
-                type="text"
+                type="time" // [CHANGED] was free text
+                required
                 value={newEnd}
                 onChange={(e) => setNewEnd(e.target.value)}
-                placeholder="10:30 AM"
                 className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
           </div>
+
+          {/* [ADDED] e.g. "This overlaps with ..." from the server */}
+          {formError && (
+            <p className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+              {formError}
+            </p>
+          )}
 
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
             <button
@@ -243,9 +329,10 @@ export const TeacherScheduleView: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md shadow-indigo-600/20"
+              disabled={saving} // [ADDED]
+              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl shadow-md shadow-indigo-600/20"
             >
-              Add To Timetable
+              {saving ? 'Saving…' : 'Add To Timetable'}
             </button>
           </div>
         </form>

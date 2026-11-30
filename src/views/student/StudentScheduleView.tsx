@@ -4,7 +4,9 @@ import { useAppSelector } from '../../store';
 import { Badge } from '../../components/common/Badge';
 
 export const StudentScheduleView: React.FC = () => {
-  const { sessions } = useAppSelector((state) => state.schedule);
+  // [CHANGED] sessions = weekly slots of your enrolled classes (GET /student/schedule)
+  const { sessions, loading, error } = useAppSelector((state) => state.schedule);
+  const batches = Array.from(new Set(sessions.map((s) => s.batch))).join(', ');
 
   return (
     <div className="space-y-6">
@@ -13,9 +15,22 @@ export const StudentScheduleView: React.FC = () => {
           My Academic Lecture & Lab Timetable
         </h2>
         <p className="text-xs sm:text-sm text-slate-500 mt-1">
-          Weekly schedule for Grade 12 STEM (Batch Alpha) • Scan your ID pass upon entering the hall
+          {/* [CHANGED] was fixed text "Grade 12 STEM (Batch Alpha)" */}
+          Weekly schedule{batches ? ` for ${batches}` : ''} • Scan your ID pass upon entering the hall
         </p>
       </div>
+
+      {/* [ADDED] loading / error / empty states */}
+      {error && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-xs sm:text-sm font-semibold text-rose-700">
+          {error}
+        </div>
+      )}
+      {!error && sessions.length === 0 && (
+        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
+          {loading ? 'Loading your timetable…' : 'No lectures yet. Your timetable appears once you are enrolled in a class.'}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {sessions.map((session) => (
@@ -72,8 +87,9 @@ export const StudentScheduleView: React.FC = () => {
             </div>
 
             <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
-              <span>90 mins lecture</span>
-              <span className="text-emerald-600 font-semibold">Attendance Verified</span>
+              {/* [CHANGED] real duration; the "Attendance Verified" label was not based on any data */}
+              <span>{session.durationMinutes ?? '—'} mins lecture</span>
+              <span className="text-emerald-600 font-semibold">{session.batch}</span>
             </div>
           </div>
         ))}

@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
 import { Send, MessageSquare, Edit2, Copy, Check, Smartphone, Sparkles } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '../../store';
-import { updateSmsTemplate } from '../../store/instituteSlice';
+import { updateSmsTemplateApi } from '../../store/instituteSlice'; // [CHANGED] was updateSmsTemplate (local only)
+import { errorMessage } from '../../api/client'; // [ADDED]
 import { SmsTemplate } from '../../types';
 import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
 
 export const SmsTemplatesView: React.FC = () => {
   const dispatch = useAppDispatch();
-  const { smsTemplates } = useAppSelector((state) => state.institute);
+  const { smsTemplates, loading } = useAppSelector((state) => state.institute);
+  const [saving, setSaving] = useState(false); // [ADDED]
+  const [formError, setFormError] = useState<string | null>(null); // [ADDED]
 
   const [selectedTemplate, setSelectedTemplate] = useState<SmsTemplate | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -23,21 +26,24 @@ export const SmsTemplatesView: React.FC = () => {
     setSelectedTemplate(template);
     setTitle(template.title);
     setContent(template.content);
+    setFormError(null); // [ADDED]
     setIsModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  // [CHANGED] PUT /admin/settings/sms-templates/{id}. The server re-reads the {variables} from the text.
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTemplate) return;
-
-    dispatch(
-      updateSmsTemplate({
-        ...selectedTemplate,
-        title,
-        content,
-      })
-    );
-    setIsModalOpen(false);
+    setSaving(true);
+    setFormError(null);
+    try {
+      await dispatch(updateSmsTemplateApi({ id: selectedTemplate.id, title, content })).unwrap();
+      setIsModalOpen(false);
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleBroadcastSim = (id: string) => {
@@ -71,14 +77,22 @@ export const SmsTemplatesView: React.FC = () => {
               ✓
             </div>
             <div>
+              {/* [CHANGED] was a made-up "124 SMS delivered". No SMS gateway is connected to the backend yet. */}
               <p className="text-xs sm:text-sm font-bold text-emerald-900">
-                Broadcast Dispatched Successfully!
+                Template preview checked
               </p>
               <p className="text-xs text-emerald-700">
-                124 SMS deliveries queued and delivered to parent registered phone lines.
+                No SMS gateway is connected yet, so no messages were sent.
               </p>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* [ADDED] loading / empty state */}
+      {smsTemplates.length === 0 && (
+        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
+          {loading ? 'Loading templates…' : 'No SMS templates found.'}
         </div>
       )}
 
@@ -201,6 +215,13 @@ export const SmsTemplatesView: React.FC = () => {
             </p>
           </div>
 
+          {/* [ADDED] */}
+          {formError && (
+            <p className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+              {formError}
+            </p>
+          )}
+
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
             <button
               type="button"
@@ -211,9 +232,10 @@ export const SmsTemplatesView: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md shadow-indigo-600/20"
+              disabled={saving} // [ADDED]
+              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl shadow-md shadow-indigo-600/20"
             >
-              Save Template Changes
+              {saving ? 'Saving…' : 'Save Template Changes'}
             </button>
           </div>
         </form>

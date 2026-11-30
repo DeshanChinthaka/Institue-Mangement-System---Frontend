@@ -1,13 +1,18 @@
 import React, { useState } from 'react';
 import { CalendarRange, Plus, CheckCircle2, Calendar, AlertCircle } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '../../store';
-import { addAcademicYear, setActiveAcademicYear } from '../../store/instituteSlice';
+// [CHANGED] was addAcademicYear / setActiveAcademicYear (local only)
+import { createAcademicYearApi, activateAcademicYearApi } from '../../store/instituteSlice';
+import { errorMessage } from '../../api/client'; // [ADDED]
 import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
 
 export const AcademicYearView: React.FC = () => {
   const dispatch = useAppDispatch();
-  const { academicYears } = useAppSelector((state) => state.institute);
+  const { academicYears, loading } = useAppSelector((state) => state.institute);
+  const [saving, setSaving] = useState(false); // [ADDED]
+  const [formError, setFormError] = useState<string | null>(null); // [ADDED]
+  const [activatingId, setActivatingId] = useState<string | null>(null); // [ADDED]
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [name, setName] = useState('');
@@ -15,22 +20,33 @@ export const AcademicYearView: React.FC = () => {
   const [startDate, setStartDate] = useState('2027-09-01');
   const [endDate, setEndDate] = useState('2028-06-30');
 
-  const handleCreate = (e: React.FormEvent) => {
+  // [CHANGED] POST /admin/settings/academic-year
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name) return;
+    setSaving(true);
+    setFormError(null);
+    try {
+      await dispatch(createAcademicYearApi({ name, currentTerm, startDate, endDate })).unwrap();
+      setIsModalOpen(false);
+      setName('');
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
 
-    dispatch(
-      addAcademicYear({
-        id: `ay-${Date.now()}`,
-        name,
-        currentTerm,
-        startDate,
-        endDate,
-        isActive: false,
-      })
-    );
-    setIsModalOpen(false);
-    setName('');
+  // [ADDED] PATCH /admin/settings/academic-year/{id}/activate
+  const handleActivate = async (id: string) => {
+    setActivatingId(id);
+    try {
+      await dispatch(activateAcademicYearApi(id)).unwrap();
+    } catch (err) {
+      alert(errorMessage(err));
+    } finally {
+      setActivatingId(null);
+    }
   };
 
   return (
@@ -46,13 +62,20 @@ export const AcademicYearView: React.FC = () => {
         </div>
 
         <button
-          onClick={() => setIsModalOpen(true)}
+          onClick={() => { setFormError(null); setIsModalOpen(true); }} // [CHANGED] clears an old error
           className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs sm:text-sm rounded-xl transition-all shadow-md shadow-indigo-600/20 flex items-center gap-2 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           Create Academic Session
         </button>
       </div>
+
+      {/* [ADDED] loading / empty state */}
+      {academicYears.length === 0 && (
+        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
+          {loading ? 'Loading academic years…' : 'No academic year has been created yet.'}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {academicYears.map((ay) => (
@@ -112,10 +135,11 @@ export const AcademicYearView: React.FC = () => {
 
                   {!ay.isActive && (
                     <button
-                      onClick={() => dispatch(setActiveAcademicYear(ay.id))}
-                      className="px-3 py-1.5 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-600 text-xs font-semibold rounded-lg transition-colors"
+                      onClick={() => handleActivate(ay.id)} // [CHANGED]
+                      disabled={activatingId !== null}
+                      className="px-3 py-1.5 bg-slate-100 hover:bg-indigo-50 disabled:opacity-60 text-slate-700 hover:text-indigo-600 text-xs font-semibold rounded-lg transition-colors"
                     >
-                      Make Active Session
+                      {activatingId === ay.id ? 'Activating…' : 'Make Active Session'}
                     </button>
                   )}
                 </div>
@@ -186,6 +210,13 @@ export const AcademicYearView: React.FC = () => {
             </div>
           </div>
 
+          {/* [ADDED] */}
+          {formError && (
+            <p className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+              {formError}
+            </p>
+          )}
+
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
             <button
               type="button"
@@ -196,9 +227,10 @@ export const AcademicYearView: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md shadow-indigo-600/20"
+              disabled={saving} // [ADDED]
+              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl shadow-md shadow-indigo-600/20"
             >
-              Create Academic Year
+              {saving ? 'Creating…' : 'Create Academic Year'}
             </button>
           </div>
         </form>

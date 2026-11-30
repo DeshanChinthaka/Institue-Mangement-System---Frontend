@@ -1,20 +1,31 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Paperclip, MessageSquare, Search, CheckCheck, Users } from 'lucide-react';
+import { Send, MessageSquare, Search, Users } from 'lucide-react'; // [CHANGED] Paperclip removed (no upload endpoint for chat)
 import { useAppDispatch, useAppSelector } from '../../store';
-import { setActiveChannel, sendMessage } from '../../store/chatSlice';
+// [CHANGED] was setActiveChannel + sendMessage (local only, made-up channels and messages)
+import { setActiveChannel, fetchChannels, fetchMessages, sendMessageApi } from '../../store/chatSlice';
+import { errorMessage } from '../../api/client'; // [ADDED]
 import { Badge } from '../../components/common/Badge';
+
+// [ADDED] how often the open chat checks for new messages (the backend also pushes over STOMP at /ws,
+// but polling keeps the frontend free of extra websocket libraries)
+const MESSAGE_POLL_MS = 5000;
+const CHANNEL_POLL_MS = 20000;
 
 export const ClassChatView: React.FC = () => {
   const dispatch = useAppDispatch();
-  const { channels, messages, activeChannelId } = useAppSelector((state) => state.chat);
+  const { channels, messages, activeChannelId, loadingChannels, loadingMessages, error } = useAppSelector(
+    (state) => state.chat
+  );
   const { currentUser } = useAppSelector((state) => state.auth);
 
   const [inputText, setInputText] = useState('');
   const [search, setSearch] = useState('');
+  const [sending, setSending] = useState(false); // [ADDED]
+  const [sendError, setSendError] = useState<string | null>(null); // [ADDED]
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const activeChannel = channels.find((c) => c.id === activeChannelId) || channels[0];
-  const channelMessages = messages.filter((m) => m.channelId === activeChannelId);
+  const channelMessages = messages.filter((m) => m.channelId === activeChannel?.id);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -24,20 +35,37 @@ export const ClassChatView: React.FC = () => {
     scrollToBottom();
   }, [channelMessages.length]);
 
-  const handleSend = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inputText.trim()) return;
+  // [ADDED] refresh the channel list when the page opens and every 20 s
+  useEffect(() => {
+    dispatch(fetchChannels());
+    const t = window.setInterval(() => dispatch(fetchChannels()), CHANNEL_POLL_MS);
+    return () => window.clearInterval(t);
+  }, [dispatch]);
 
-    dispatch(
-      sendMessage({
-        senderId: currentUser.id,
-        senderName: currentUser.name,
-        senderRole: currentUser.role,
-        senderAvatar: currentUser.avatar,
-        content: inputText,
-      })
-    );
-    setInputText('');
+  // [ADDED] load the open channel's history, then poll it for new messages
+  const activeId = activeChannel?.id;
+  useEffect(() => {
+    if (!activeId) return;
+    dispatch(fetchMessages({ channelId: activeId }));
+    const t = window.setInterval(() => dispatch(fetchMessages({ channelId: activeId, silent: true })), MESSAGE_POLL_MS);
+    return () => window.clearInterval(t);
+  }, [dispatch, activeId]);
+
+  // [CHANGED] POST /classes/{classId}/chat (saved in the database, visible to the whole class)
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inputText.trim() || !activeChannel) return;
+
+    setSending(true);
+    setSendError(null);
+    try {
+      await dispatch(sendMessageApi({ channelId: activeChannel.id, content: inputText.trim() })).unwrap();
+      setInputText('');
+    } catch (err) {
+      setSendError(errorMessage(err));
+    } finally {
+      setSending(false);
+    }
   };
 
   const filteredChannels = channels.filter((c) =>
@@ -51,7 +79,7 @@ export const ClassChatView: React.FC = () => {
           Class Discussion & Direct Communication
         </h2>
         <p className="text-xs sm:text-sm text-slate-500 mt-1">
-          Figma Screen: "Class chat" — Real-time subject discussion forum, doubt clearing, and parent-teacher channels
+          One discussion room per class: teachers, students and parents of enrolled students
         </p>
       </div>
 
@@ -73,6 +101,16 @@ export const ClassChatView: React.FC = () => {
           </div>
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+            {/* [ADDED] empty / loading state */}
+            {filteredChannels.length === 0 && (
+              <p className="p-4 text-xs text-slate-500">
+                {loadingChannels
+                  ? 'Loading channels…'
+                  : search
+                  ? 'No channel matches your search.'
+                  : 'You are not part of any class chat yet.'}
+              </p>
+            )}
             {filteredChannels.map((channel) => {
               const isActive = channel.id === activeChannelId;
               return (
@@ -104,10 +142,9 @@ export const ClassChatView: React.FC = () => {
                       <span className="text-[10px] text-indigo-600 font-medium">
                         {channel.subject}
                       </span>
+                      {/* [CHANGED] a dot means there is a message you have not opened yet */}
                       {channel.unreadCount > 0 && (
-                        <span className="w-4 h-4 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center">
-                          {channel.unreadCount}
-                        </span>
+                        <span className="w-2.5 h-2.5 rounded-full bg-indigo-600" title="New messages" />
                       )}
                     </div>
                   </div>
@@ -118,6 +155,18 @@ export const ClassChatView: React.FC = () => {
         </div>
 
         {/* Right Active Chat Pane */}
+        {/* [ADDED] nothing to show until a channel exists */}
+        {!activeChannel ? (
+          <div className="md:col-span-2 lg:col-span-3 flex flex-col items-center justify-center h-full bg-white text-center p-8">
+            <MessageSquare className="w-10 h-10 text-slate-300" />
+            <p className="text-sm font-semibold text-slate-600 mt-3">
+              {loadingChannels ? 'Loading your class chats…' : 'No class chat available'}
+            </p>
+            <p className="text-xs text-slate-400 mt-1 max-w-sm">
+              {error ?? 'A chat room appears here for every class you teach, attend, or that your child attends.'}
+            </p>
+          </div>
+        ) : (
         <div className="md:col-span-2 lg:col-span-3 flex flex-col h-full bg-white">
           {/* Channel Header */}
           <div className="p-4 border-b border-slate-100 flex items-center justify-between">
@@ -131,8 +180,10 @@ export const ClassChatView: React.FC = () => {
                 <h3 className="text-sm font-bold text-slate-900 leading-tight">
                   {activeChannel.name}
                 </h3>
-                <p className="text-[11px] text-slate-400">
-                  {activeChannel.subject} • Active Classroom Members
+                <p className="text-[11px] text-slate-400 flex items-center gap-1">
+                  {/* [CHANGED] real member count and teacher */}
+                  <Users className="w-3 h-3" />
+                  {activeChannel.subject} • {activeChannel.memberCount ?? 0} members • {activeChannel.teacherName}
                 </p>
               </div>
             </div>
@@ -144,6 +195,12 @@ export const ClassChatView: React.FC = () => {
 
           {/* Messages Stream */}
           <div className="flex-1 p-4 overflow-y-auto space-y-4 bg-slate-50/30">
+            {/* [ADDED] */}
+            {channelMessages.length === 0 && (
+              <p className="text-center text-xs text-slate-400 mt-10">
+                {loadingMessages ? 'Loading messages…' : 'No messages yet. Say hello to the class!'}
+              </p>
+            )}
             {channelMessages.map((msg) => {
               const isMine = msg.senderId === currentUser.id;
               return (
@@ -185,33 +242,35 @@ export const ClassChatView: React.FC = () => {
             <div ref={messagesEndRef} />
           </div>
 
+          {/* [ADDED] send errors, e.g. message too long */}
+          {sendError && (
+            <p className="px-4 pt-2 text-xs font-semibold text-rose-600">{sendError}</p>
+          )}
+
           {/* Input Box */}
+          {/* [CHANGED] the paperclip button was removed: it only showed an alert and the backend has no chat upload */}
           <form
             onSubmit={handleSend}
             className="p-3 border-t border-slate-100 flex items-center gap-2 bg-white"
           >
-            <button
-              type="button"
-              onClick={() => alert('Attachment upload dialog')}
-              className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
-            >
-              <Paperclip className="w-5 h-5" />
-            </button>
             <input
               type="text"
               placeholder={`Message #${activeChannel.name}...`}
               value={inputText}
+              maxLength={1000} // [ADDED] same limit as the backend
               onChange={(e) => setInputText(e.target.value)}
               className="flex-1 text-xs sm:text-sm px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:bg-white"
             />
             <button
               type="submit"
-              className="p-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md shadow-indigo-600/20 transition-all"
+              disabled={sending || !inputText.trim()} // [ADDED]
+              className="p-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl shadow-md shadow-indigo-600/20 transition-all"
             >
               <Send className="w-4 h-4" />
             </button>
           </form>
         </div>
+        )}
       </div>
     </div>
   );

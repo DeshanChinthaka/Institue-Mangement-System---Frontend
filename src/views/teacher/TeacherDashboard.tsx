@@ -24,12 +24,15 @@ interface TeacherDashboardProps {
 export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onNavigate }) => {
   const { currentUser } = useAppSelector((state) => state.auth);
   const { sessions } = useAppSelector((state) => state.schedule);
-  const { students, records } = useAppSelector((state) => state.attendance);
   const { exams } = useAppSelector((state) => state.exams);
   // [ADDED] Metrics returned by GET /teacher/dashboard.
   const { metrics: dashboardMetrics } = useAppSelector((state) => state.dashboard);
 
-  const teacherSessions = sessions.filter((s) => s.teacherId === currentUser.id);
+  // [CHANGED] today's lectures come from the dashboard (or the weekly timetable as a fallback).
+  // Before: the sample timetable filtered by a teacher id that never matched the logged in user.
+  const todayName = new Date().toLocaleDateString('en-US', { weekday: 'long' });
+  const teacherSessions = dashboardMetrics.todaySchedule ?? sessions.filter((s) => s.dayOfWeek === todayName);
+  const nextSession = teacherSessions.find((s) => s.status !== 'Completed');
 
   return (
     <div className="space-y-6">
@@ -42,8 +45,22 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onNavigate }
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white mt-3 tracking-tight">
             Welcome, {currentUser.name}
           </h2>
+          {/* [CHANGED] was a fixed sentence about 2 lectures */}
           <p className="text-sm text-blue-100/90 mt-2 leading-relaxed">
-            You have 2 scheduled lectures today. Next session: <strong>Advanced Quantum Mechanics</strong> at 09:00 AM in Hall B-201.
+            {teacherSessions.length === 0 ? (
+              <>You have no lectures scheduled for today ({todayName}).</>
+            ) : (
+              <>
+                You have {teacherSessions.length} scheduled lecture{teacherSessions.length === 1 ? '' : 's'} today.{' '}
+                {nextSession ? (
+                  <>
+                    Next session: <strong>{nextSession.title}</strong> at {nextSession.startTime} in {nextSession.room}.
+                  </>
+                ) : (
+                  <>All of today's lectures are finished.</>
+                )}
+              </>
+            )}
           </p>
         </div>
 
@@ -70,26 +87,24 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onNavigate }
       {/* Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          title="Classes This Week"
+          title="Lectures Today" // [CHANGED] the value has always been today's count
           value={dashboardMetrics.classesToday ?? teacherSessions.length}
-          subtitle="Physics & Quantum mechanics"
+          subtitle={`${dashboardMetrics.weeklySlots ?? sessions.length} slots per week${dashboardMetrics.subjects ? ` • ${dashboardMetrics.subjects}` : ''}`}
           icon={Calendar}
           iconColor="text-blue-600"
           iconBg="bg-blue-50"
         />
         <StatCard
           title="Assigned Students"
-          value={students.length * 12}
-          change="+4 new joins"
-          isPositive={true}
-          subtitle="Across Alpha & Beta batches"
+          value={dashboardMetrics.assignedStudents ?? '—'} // [CHANGED] was sample students x 12
+          subtitle={`Across ${dashboardMetrics.classCount ?? 0} class${dashboardMetrics.classCount === 1 ? '' : 'es'}`}
           icon={Users}
           iconColor="text-emerald-600"
           iconBg="bg-emerald-50"
         />
         <StatCard
           title="Exams Created"
-          value={exams.length}
+          value={dashboardMetrics.examsCount ?? exams.length}
           subtitle={dashboardMetrics.marksPending ?? 'Grading status unavailable'}
           icon={Award}
           iconColor="text-purple-600"
@@ -98,9 +113,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onNavigate }
         <StatCard
           title="Batch Attendance Rate"
           value={dashboardMetrics.avgAttendance ?? '—'}
-          change="Consistent"
-          isPositive={true}
-          subtitle="Daily register synced"
+          subtitle={dashboardMetrics.avgAttendance ? 'All sessions of your classes' : 'No attendance marked yet'}
           icon={ClipboardCheck}
           iconColor="text-indigo-600"
           iconBg="bg-indigo-50"
@@ -129,6 +142,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onNavigate }
           </div>
 
           <div className="mt-4 space-y-3.5">
+            {/* [ADDED] */}
+            {teacherSessions.length === 0 && (
+              <p className="text-sm text-slate-500 py-6 text-center">No lectures on your timetable for today.</p>
+            )}
             {teacherSessions.map((session) => (
               <div
                 key={session.id}
@@ -139,7 +156,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onNavigate }
                     <span className="font-bold text-sm text-slate-900">
                       {session.title}
                     </span>
-                    <Badge variant={session.status === 'Completed' ? 'neutral' : 'info'} size="sm">
+                    <Badge
+                      variant={session.status === 'Live' ? 'success' : session.status === 'Completed' ? 'neutral' : 'info'}
+                      size="sm"
+                    >
                       {session.status}
                     </Badge>
                   </div>

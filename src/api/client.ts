@@ -124,6 +124,16 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   return json.data;
 }
 
+/** [ADDED] Fetch a binary response (e.g. the QR code PNG) with the login token and return it as a Blob. */
+export async function requestBlob(path: string, opts: RequestOptions = {}): Promise<Blob> {
+  const res = await send(path, opts);
+  if (!res.ok) {
+    const json = (await res.json().catch(() => null)) as ApiEnvelope<unknown> | null;
+    throw new ApiError(json?.message ?? `Request failed (${res.status})`, res.status);
+  }
+  return res.blob();
+}
+
 /** Download a binary response (PDF receipt, report card) and trigger a browser save. */
 export async function download(path: string, filename: string, opts: RequestOptions = {}) {
   const res = await send(path, opts);

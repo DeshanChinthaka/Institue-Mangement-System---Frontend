@@ -103,10 +103,11 @@
 
 // [NEW FILE] src/api/services.ts
 // One function per backend endpoint. Paths are relative to VITE_API_BASE_URL (/api/v1).
-import { request, download, AuthPayload } from './client';
+import { request, download, requestBlob, AuthPayload } from './client'; // [CHANGED] added requestBlob
 import type {
   AttendanceRecord, Exam, ExamResult, FeeInvoice, Announcement, StudyMaterial,
   StaffMember, GradingScaleItem, AcademicYearConfig, SmsTemplate, AuditLogItem, ClassSession, ChatMessage,
+  ClassInfo, MarkSheetRow, InstituteSettings, StudentQrPass, StudentNote, // [ADDED]
 } from '../types';
 
 // Backend IDs can be prefixed ("ann-5", "ay-1"). Write endpoints expect the number only.
@@ -123,9 +124,15 @@ export interface ChildSummary {
   numericId: number;
   name: string;
   grade: string;
-  attendanceRate: number;
+  attendanceRate: number | null; // [CHANGED] null = nothing marked yet
   feesDue: number;
-  nextExam: string;
+  nextExam: string | null; // [CHANGED]
+  // [ADDED] real values from DashboardService
+  nextExamTitle?: string | null;
+  nextFeeDueDate?: string | null;
+  gpa?: number | null;
+  studentCode?: string;
+  avatar?: string | null;
 }
 
 export const parentApi = {
@@ -144,7 +151,9 @@ export const attendanceApi = {
     request<AttendanceRecord>(`/teacher/attendance/sessions/${numId(sessionId)}/scan`, {
       method: 'POST', body: { qrToken },
     }),
-  studentQrPass: () => request<Record<string, unknown>>('/student/qr'),
+  studentQrPass: () => request<StudentQrPass>('/student/qr'), // [CHANGED] typed
+  // [ADDED] the scannable QR code as a PNG blob (needs the login token, so it cannot be a plain <img src>)
+  studentQrImage: () => requestBlob('/student/qr/image'),
 };
 
 export const examApi = {
@@ -159,6 +168,13 @@ export const examApi = {
   childResults: (childId: string | number) =>
     request<ExamResult[]>(`/parent/children/${numId(childId)}/results`),
   downloadReportCard: () => download('/student/report-card', 'report-card.pdf'),
+  // [ADDED]
+  teacherResults: () => request<ExamResult[]>('/teacher/exams/results'),
+  markSheet: (examId: string | number) => request<MarkSheetRow[]>(`/teacher/exams/${numId(examId)}/marksheet`),
+  studentExams: () => request<Exam[]>('/student/exams'),
+  childExams: (childId: string | number) => request<Exam[]>(`/parent/children/${numId(childId)}/exams`),
+  downloadChildReportCard: (childId: string | number, childName = 'child') =>
+    download(`/parent/children/${numId(childId)}/report-card`, `report-card-${childName.replace(/\s+/g, '-')}.pdf`),
 };
 
 export const feeApi = {
@@ -173,8 +189,27 @@ export const feeApi = {
 };
 
 export const scheduleApi = {
-  // NOTE: backend currently returns today's sessions only; see "Backend changes".
+  // [CHANGED] now the weekly timetable (class_schedules) for the teacher's classes
   teacher: () => request<ClassSession[]>('/teacher/schedule'),
+  // [ADDED]
+  student: () => request<ClassSession[]>('/student/schedule'),
+  child: (childId: string | number) => request<ClassSession[]>(`/parent/children/${numId(childId)}/schedule`),
+  addSlot: (slot: {
+    classId: string;
+    title: string;
+    dayOfWeek: string;
+    startTime: string; // "14:30"
+    endTime: string;
+    room: string;
+  }) => request<ClassSession>('/teacher/schedule', { method: 'POST', body: slot }),
+  removeSlot: (slotId: string | number) =>
+    request<string>(`/teacher/schedule/${numId(slotId)}`, { method: 'DELETE' }),
+};
+
+// [ADDED] the classes the signed in teacher teaches (used by the schedule, exam and chat forms)
+export const classApi = {
+  teacherClasses: () => request<ClassInfo[]>('/teacher/classes'),
+  adminClasses: () => request<ClassInfo[]>('/admin/classes'),
 };
 
 export const announcementApi = {
@@ -224,6 +259,22 @@ export const instituteApi = {
   gradingScale: () => request<GradingScaleItem[]>('/admin/settings/grading-scale'),
   smsTemplates: () => request<SmsTemplate[]>('/admin/settings/sms-templates'),
   auditLogs: () => request<AuditLogItem[]>('/admin/audit-logs'),
+  // [ADDED] write endpoints
+  createStaff: (m: Omit<StaffMember, 'id'>) => request<StaffMember>('/admin/staff', { method: 'POST', body: m }),
+  updateStaff: (m: StaffMember) => request<StaffMember>(`/admin/staff/${numId(m.id)}`, { method: 'PUT', body: m }),
+  createAcademicYear: (ay: Pick<AcademicYearConfig, 'name' | 'currentTerm' | 'startDate' | 'endDate'>) =>
+    request<AcademicYearConfig>('/admin/settings/academic-year', { method: 'POST', body: ay }),
+  activateAcademicYear: (id: string | number) =>
+    request<AcademicYearConfig[]>(`/admin/settings/academic-year/${numId(id)}/activate`, { method: 'PATCH' }),
+  updateGrade: (g: GradingScaleItem) =>
+    request<GradingScaleItem>(`/admin/settings/grading-scale/${numId(g.id)}`, { method: 'PUT', body: g }),
+  updateSmsTemplate: (t: Pick<SmsTemplate, 'id' | 'title' | 'content'>) =>
+    request<SmsTemplate>(`/admin/settings/sms-templates/${numId(t.id)}`, {
+      method: 'PUT', body: { title: t.title, content: t.content },
+    }),
+  settings: () => request<InstituteSettings>('/admin/settings/institute'),
+  updateSettings: (s: Partial<InstituteSettings>) =>
+    request<InstituteSettings>('/admin/settings/institute', { method: 'PUT', body: s }),
 };
 
 // [ADDED] ---------- Dashboard API ----------
@@ -233,16 +284,29 @@ export interface DashboardMetrics {
   activeStaff?: number;
   totalRevenueCollected?: number;
   pendingRevenue?: number;
-  avgAttendance?: number | string;
+  avgAttendance?: number | string | null; // [CHANGED] null = no attendance marked yet
   classesToday?: number;
   marksPending?: string;
   unreadMessages?: number;
-  attendanceRate?: number;
+  attendanceRate?: number | null; // [CHANGED]
   nextExam?: string;
   newNotes?: number;
   latestResult?: string;
   children?: ChildSummary[];
   selectedChild?: ChildSummary | null;
+  // [ADDED] values now computed by DashboardService
+  overdueInvoices?: number;
+  totalClasses?: number;
+  weeklySlots?: number;
+  assignedStudents?: number;
+  classCount?: number;
+  examsCount?: number;
+  subjects?: string;
+  todaySchedule?: ClassSession[];
+  gpa?: number | null;
+  enrolledSubjects?: number;
+  newMaterials?: number;
+  nextExamTitle?: string;
 }
 
 export const dashboardApi = {
@@ -253,9 +317,23 @@ export const dashboardApi = {
 };
 
 // [ADDED] ---------- Class Chat API ----------
+export interface ChatChannelDTO {
+  id: string; // class id
+  name: string;
+  type: 'class';
+  subject: string;
+  batch: string | null;
+  teacherName: string;
+  memberCount: number;
+  lastMessage: string | null;
+  lastTime: string | null;
+  lastMessageId: string | null;
+}
 // Backend ChatController expects the numeric database class ID in the URL.
 // Do not pass demo channel IDs such as "chan-1" unless they map to a real class ID.
 export const chatApi = {
+  // [ADDED] the class channels this user can see (teacher: own classes, student: enrolled, parent: child's)
+  channels: () => request<ChatChannelDTO[]>('/chat/channels'),
   getMessages: (classId: string | number) =>
     request<ChatMessage[]>(`/classes/${numId(classId)}/chat`),
   sendMessage: (classId: string | number, message: Pick<ChatMessage, 'content'> & { attachmentName?: string }) =>
@@ -313,4 +391,11 @@ export interface NotificationItem {
 export const notificationApi = {
   list: () => request<NotificationItem[]>('/notifications'),
   readAll: () => request<string>('/notifications/read-all', { method: 'PUT' }),
+};
+
+// [ADDED] ---------- Student personal notebook ----------
+export const notesApi = {
+  list: () => request<StudentNote[]>('/student/notes'),
+  create: (n: Omit<StudentNote, 'id' | 'date'>) => request<StudentNote>('/student/notes', { method: 'POST', body: n }),
+  remove: (id: string | number) => request<string>(`/student/notes/${numId(id)}`, { method: 'DELETE' }),
 };

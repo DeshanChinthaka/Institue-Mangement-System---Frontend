@@ -4,14 +4,17 @@ import { useAppDispatch, useAppSelector } from '../../store';
 // [CHANGED] was: addExam, updateExamMarks (local-only actions)
 import { createExamApi, recordMarkApi } from '../../store/examsSlice';
 import { errorMessage } from '../../api/client'; // [ADDED]
-import { Exam, ExamResult } from '../../types';
+import { examApi } from '../../api/services'; // [ADDED] marksheet for the grading modal
+import { Exam, MarkSheetRow } from '../../types'; // [CHANGED] ExamResult no longer needed here, MarkSheetRow added
 import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
 
 export const ExamsAndMarksView: React.FC = () => {
   const dispatch = useAppDispatch();
   const { exams, results } = useAppSelector((state) => state.exams);
-  const { students } = useAppSelector((state) => state.attendance);
+  // [CHANGED] was the sample student list (state.attendance.students). Classes come from GET /teacher/classes
+  // and the students of an exam from GET /teacher/exams/{id}/marksheet.
+  const { teacherClasses } = useAppSelector((state) => state.schedule);
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isGradeModalOpen, setIsGradeModalOpen] = useState(false);
@@ -19,31 +22,59 @@ export const ExamsAndMarksView: React.FC = () => {
 
   // New Exam Form
   const [newTitle, setNewTitle] = useState('');
-  const [newSubject, setNewSubject] = useState('Quantum Physics');
-  const [newBatch, setNewBatch] = useState('Batch Alpha (2026)');
-  const [newDate, setNewDate] = useState('2026-11-12');
-  const [newTime, setNewTime] = useState('09:00 AM');
+  const [newClassId, setNewClassId] = useState(''); // [CHANGED] replaces the made-up subject / batch pickers
+  const [newDate, setNewDate] = useState(() => new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]); // [CHANGED] a week from today
+  const [newTime, setNewTime] = useState('09:00'); // [CHANGED] 24h value from <input type="time">
   const [newDuration, setNewDuration] = useState(120);
   const [newTotalMarks, setNewTotalMarks] = useState(100);
   const [newPassingMarks, setNewPassingMarks] = useState(40);
-  const [newRoom, setNewRoom] = useState('Hall B-201');
+  const [newRoom, setNewRoom] = useState(''); // [CHANGED] filled with the chosen class hall
 
   // Grading form
-  const [gradeStudentId, setGradeStudentId] = useState('stu-1');
-  const [gradeMarks, setGradeMarks] = useState(90);
-  const [gradeFeedback, setGradeFeedback] = useState('Good performance');
+  const [gradeStudentId, setGradeStudentId] = useState(''); // [CHANGED] was 'stu-1'
+  const [gradeMarks, setGradeMarks] = useState(0);
+  const [gradeFeedback, setGradeFeedback] = useState('');
+  // [ADDED] students of the exam's class with any marks already saved
+  const [markSheet, setMarkSheet] = useState<MarkSheetRow[]>([]);
+  const [sheetLoading, setSheetLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // [ADDED] fill the form with what is already saved for this student
+  const selectStudent = (studentId: string, sheet: MarkSheetRow[] = markSheet) => {
+    const row = sheet.find((r) => r.studentId === studentId);
+    setGradeStudentId(studentId);
+    setGradeMarks(row?.marks ?? 0);
+    setGradeFeedback(row?.feedback ?? '');
+  };
+
+  // [ADDED]
+  const openCreateModal = () => {
+    setNewClassId(teacherClasses[0]?.id ?? '');
+    setNewRoom(teacherClasses[0]?.hall ?? '');
+    setFormError(null);
+    setIsCreateModalOpen(true);
+  };
 
   // [CHANGED] was dispatch(addExam(...)) -> now POST /teacher/exams (saved in the database)
   const handleCreateExam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle) return;
+    const cls = teacherClasses.find((c) => c.id === newClassId);
+    if (!cls) {
+      setFormError('You have no class assigned yet. Ask the institute office to assign one.');
+      return;
+    }
 
+    setSaving(true);
+    setFormError(null);
     try {
       await dispatch(
         createExamApi({
+          classId: cls.id, // [ADDED] the server uses this class (was always the first class)
           title: newTitle,
-          subject: newSubject,
-          batch: newBatch,
+          subject: cls.subject,
+          batch: cls.batch,
           date: newDate,
           startTime: newTime,
           durationMinutes: Number(newDuration),
@@ -56,23 +87,42 @@ export const ExamsAndMarksView: React.FC = () => {
       setIsCreateModalOpen(false);
       setNewTitle('');
     } catch (err) {
-      alert(errorMessage(err)); // [ADDED]
+      setFormError(errorMessage(err)); // [CHANGED] shown inside the form
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleOpenGrading = (exam: Exam) => {
+  // [CHANGED] loads the real class roster for this exam (GET /teacher/exams/{id}/marksheet)
+  const handleOpenGrading = async (exam: Exam) => {
     setActiveExam(exam);
+    setFormError(null);
+    setMarkSheet([]);
+    setGradeStudentId('');
     setIsGradeModalOpen(true);
+    setSheetLoading(true);
+    try {
+      const sheet = await examApi.markSheet(exam.id);
+      setMarkSheet(sheet);
+      const firstUnmarked = sheet.find((r) => r.marks == null) ?? sheet[0];
+      if (firstUnmarked) selectStudent(firstUnmarked.studentId, sheet);
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      setSheetLoading(false);
+    }
   };
 
   // [CHANGED] was dispatch(updateExamMarks(...)) -> now POST /teacher/exams/{id}/results.
   // The backend calculates grade / percentage / rank and returns the saved result.
   const handleSaveGrade = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeExam) return;
+    if (!activeExam || !gradeStudentId) return;
 
+    setSaving(true);
+    setFormError(null);
     try {
-      await dispatch(
+      const saved = await dispatch(
         recordMarkApi({
           examId: activeExam.id,
           studentId: gradeStudentId,
@@ -80,9 +130,21 @@ export const ExamsAndMarksView: React.FC = () => {
           feedback: gradeFeedback,
         })
       ).unwrap();
-      setIsGradeModalOpen(false);
+      // [CHANGED] keep the modal open and move to the next student without marks, so a whole class
+      // can be graded in one go. Close it when everyone has marks.
+      const nextSheet = markSheet.map((r) =>
+        r.studentId === saved.studentId
+          ? { ...r, marks: saved.marksObtained, grade: saved.grade, feedback: saved.feedback ?? '' }
+          : r
+      );
+      setMarkSheet(nextSheet);
+      const next = nextSheet.find((r) => r.marks == null);
+      if (next) selectStudent(next.studentId, nextSheet);
+      else setIsGradeModalOpen(false);
     } catch (err) {
-      alert(errorMessage(err)); // [ADDED]
+      setFormError(errorMessage(err)); // [CHANGED] shown inside the form
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -99,13 +161,20 @@ export const ExamsAndMarksView: React.FC = () => {
         </div>
 
         <button
-          onClick={() => setIsCreateModalOpen(true)}
+          onClick={openCreateModal} // [CHANGED]
           className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs sm:text-sm rounded-xl transition-all shadow-md shadow-indigo-600/20 flex items-center gap-2 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           Create Exam
         </button>
       </div>
+
+      {/* [ADDED] empty state */}
+      {exams.length === 0 && (
+        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
+          No exams yet. Use "Create Exam" to schedule the first one.
+        </div>
+      )}
 
       {/* Exams Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -210,35 +279,35 @@ export const ExamsAndMarksView: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          {/* [CHANGED] was made-up Subject / Batch lists; now one of the teacher's real classes */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Subject
+                Class (Subject • Batch)
               </label>
               <select
-                value={newSubject}
-                onChange={(e) => setNewSubject(e.target.value)}
+                value={newClassId}
+                onChange={(e) => {
+                  setNewClassId(e.target.value);
+                  setNewRoom(teacherClasses.find((c) => c.id === e.target.value)?.hall ?? newRoom);
+                }}
                 className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               >
-                <option value="Quantum Physics">Quantum Physics</option>
-                <option value="Pure Mathematics">Pure Mathematics</option>
-                <option value="Chemistry">Chemistry</option>
-                <option value="Computer Science">Computer Science</option>
+                {teacherClasses.length === 0 && <option value="">No class assigned</option>}
+                {teacherClasses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.subject} • {c.batch}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Assigned Batch
+                Students Sitting
               </label>
-              <select
-                value={newBatch}
-                onChange={(e) => setNewBatch(e.target.value)}
-                className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-              >
-                <option value="Batch Alpha (2026)">Batch Alpha (2026)</option>
-                <option value="Batch Beta (2026)">Batch Beta (2026)</option>
-                <option value="Batch Gamma (2026)">Batch Gamma (2026)</option>
-              </select>
+              <div className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-100 bg-slate-50 text-slate-600">
+                {teacherClasses.find((c) => c.id === newClassId)?.enrolledCount ?? 0} enrolled students
+              </div>
             </div>
           </div>
 
@@ -260,10 +329,9 @@ export const ExamsAndMarksView: React.FC = () => {
                 Start Time
               </label>
               <input
-                type="text"
+                type="time" // [CHANGED] was free text
                 value={newTime}
                 onChange={(e) => setNewTime(e.target.value)}
-                placeholder="09:00 AM"
                 className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
@@ -317,6 +385,13 @@ export const ExamsAndMarksView: React.FC = () => {
             </div>
           </div>
 
+          {/* [ADDED] */}
+          {isCreateModalOpen && formError && (
+            <p className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+              {formError}
+            </p>
+          )}
+
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
             <button
               type="button"
@@ -327,9 +402,10 @@ export const ExamsAndMarksView: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md shadow-indigo-600/20"
+              disabled={saving} // [ADDED]
+              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl shadow-md shadow-indigo-600/20"
             >
-              Save & Schedule Exam
+              {saving ? 'Saving…' : 'Save & Schedule Exam'}
             </button>
           </div>
         </form>
@@ -348,17 +424,26 @@ export const ExamsAndMarksView: React.FC = () => {
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Select Student
             </label>
+            {/* [CHANGED] the real students of this exam's class; a saved mark is shown next to the name */}
             <select
               value={gradeStudentId}
-              onChange={(e) => setGradeStudentId(e.target.value)}
+              onChange={(e) => selectStudent(e.target.value)}
+              disabled={sheetLoading || markSheet.length === 0}
               className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             >
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.rollNumber})
+              {sheetLoading && <option value="">Loading students…</option>}
+              {!sheetLoading && markSheet.length === 0 && <option value="">No students enrolled in this class</option>}
+              {markSheet.map((row) => (
+                <option key={row.studentId} value={row.studentId}>
+                  {row.name} ({row.rollNumber}){row.marks != null ? ` • saved: ${row.marks} (${row.grade})` : ''}
                 </option>
               ))}
             </select>
+            {markSheet.length > 0 && (
+              <p className="text-[11px] text-slate-400 mt-1">
+                {markSheet.filter((r) => r.marks != null).length} of {markSheet.length} students graded
+              </p>
+            )}
           </div>
 
           <div>
@@ -389,6 +474,13 @@ export const ExamsAndMarksView: React.FC = () => {
             />
           </div>
 
+          {/* [ADDED] */}
+          {isGradeModalOpen && formError && (
+            <p className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+              {formError}
+            </p>
+          )}
+
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
             <button
               type="button"
@@ -399,9 +491,10 @@ export const ExamsAndMarksView: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md shadow-indigo-600/20"
+              disabled={saving || !gradeStudentId} // [ADDED]
+              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl shadow-md shadow-indigo-600/20"
             >
-              Record Grade & Publish
+              {saving ? 'Saving…' : 'Record Grade & Publish'}
             </button>
           </div>
         </form>

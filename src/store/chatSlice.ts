@@ -1,5 +1,11 @@
-import { createSlice, PayloadAction } from '@reduxjs/toolkit';
+// [MODIFIED] src/store/chatSlice.ts
+// Before: four made-up channels and six made-up messages that only lived in the browser.
+// Now: one channel per class the user belongs to (GET /chat/channels) and the class chat history
+// from the database (GET/POST /classes/{classId}/chat). The chat page polls for new messages.
+import { createAsyncThunk, createSlice, PayloadAction } from '@reduxjs/toolkit';
+import type { RootState } from './index';
 import { ChatMessage } from '../types';
+import { chatApi, ChatChannelDTO } from '../api/services';
 
 export interface ChatChannel {
   id: string;
@@ -10,125 +16,85 @@ export interface ChatChannel {
   lastMessage?: string;
   lastTime?: string;
   unreadCount: number;
+  // [ADDED]
+  batch?: string | null;
+  teacherName?: string;
+  memberCount?: number;
+  lastMessageId?: string | null;
 }
-
-const INITIAL_CHANNELS: ChatChannel[] = [
-  {
-    id: 'chan-1',
-    name: 'Physics Alpha Batch (Class Discussion)',
-    type: 'class',
-    subject: 'Quantum Physics',
-    avatar: 'https://images.unsplash.com/photo-1636466497217-26a8cbeaf0aa?w=150&auto=format&fit=crop&q=80',
-    lastMessage: 'Do we need graph sheets for tomorrow lab?',
-    lastTime: '10:45 AM',
-    unreadCount: 2
-  },
-  {
-    id: 'chan-2',
-    name: 'Mathematics Olympiad Prep',
-    type: 'class',
-    subject: 'Pure Mathematics',
-    avatar: 'https://images.unsplash.com/photo-1509228468518-180dd4864904?w=150&auto=format&fit=crop&q=80',
-    lastMessage: 'Problem set 4 solutions have been uploaded to Materials.',
-    lastTime: 'Yesterday',
-    unreadCount: 0
-  },
-  {
-    id: 'chan-3',
-    name: 'Prof. Sarah Jenkins (Teacher Direct)',
-    type: 'direct',
-    subject: 'Parent-Teacher Communication',
-    avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
-    lastMessage: 'Alex has shown great progress in waves & optics!',
-    lastTime: '11:20 AM',
-    unreadCount: 1
-  },
-  {
-    id: 'chan-4',
-    name: 'Institute Helpdesk & Fees Support',
-    type: 'direct',
-    subject: 'Administration',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-    lastMessage: 'Receipt for INV-2026-089 has been generated successfully.',
-    lastTime: 'Oct 12',
-    unreadCount: 0
-  }
-];
-
-const INITIAL_MESSAGES: ChatMessage[] = [
-  {
-    id: 'msg-1',
-    channelId: 'chan-1',
-    senderId: 'teach-1',
-    senderName: 'Prof. Sarah Jenkins',
-    senderRole: 'teacher',
-    senderAvatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
-    content: 'Good morning everyone! Reminder that chapter 4 practice problems are due this Thursday before 5 PM.',
-    timestamp: '09:15 AM'
-  },
-  {
-    id: 'msg-2',
-    channelId: 'chan-1',
-    senderId: 'stu-2',
-    senderName: 'Sophia Chen',
-    senderRole: 'student',
-    senderAvatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150&auto=format&fit=crop&q=80',
-    content: 'Thank you Professor! Will questions on Doppler effect be included in the mid-term quiz?',
-    timestamp: '09:22 AM'
-  },
-  {
-    id: 'msg-3',
-    channelId: 'chan-1',
-    senderId: 'teach-1',
-    senderName: 'Prof. Sarah Jenkins',
-    senderRole: 'teacher',
-    senderAvatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
-    content: 'Yes Sophia, both relativistic and classical Doppler shifts will be tested.',
-    timestamp: '09:30 AM'
-  },
-  {
-    id: 'msg-4',
-    channelId: 'chan-1',
-    senderId: 'stu-1',
-    senderName: 'Alex Morgan',
-    senderRole: 'student',
-    senderAvatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80',
-    content: 'Do we need graph sheets for tomorrow lab?',
-    timestamp: '10:45 AM'
-  },
-  {
-    id: 'msg-5',
-    channelId: 'chan-3',
-    senderId: 'par-1',
-    senderName: 'David Morgan',
-    senderRole: 'parent',
-    senderAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
-    content: 'Hello Professor Jenkins, I wanted to check how Alex is performing in the practical lab sessions.',
-    timestamp: '11:05 AM'
-  },
-  {
-    id: 'msg-6',
-    channelId: 'chan-3',
-    senderId: 'teach-1',
-    senderName: 'Prof. Sarah Jenkins',
-    senderRole: 'teacher',
-    senderAvatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
-    content: 'Alex has shown great progress in waves & optics! Very attentive and scores top tier in problem solving.',
-    timestamp: '11:20 AM'
-  }
-];
 
 interface ChatState {
   channels: ChatChannel[];
   messages: ChatMessage[];
   activeChannelId: string;
+  loadingChannels: boolean; // [ADDED]
+  loadingMessages: boolean; // [ADDED]
+  error: string | null; // [ADDED]
 }
 
 const initialState: ChatState = {
-  channels: INITIAL_CHANNELS,
-  messages: INITIAL_MESSAGES,
-  activeChannelId: 'chan-1'
+  channels: [],
+  messages: [],
+  activeChannelId: '',
+  loadingChannels: false,
+  loadingMessages: false,
+  error: null,
 };
+
+// ---- "seen" markers: last message id the user has seen per channel, kept per user in localStorage
+const seenKey = (userId: string) => `chatSeen:${userId}`;
+const readSeen = (userId: string): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem(seenKey(userId)) ?? '{}') as Record<string, string>;
+  } catch {
+    return {};
+  }
+};
+const writeSeen = (userId: string, channelId: string, messageId: string | null | undefined) => {
+  if (!messageId) return;
+  try {
+    const all = readSeen(userId);
+    all[channelId] = messageId;
+    localStorage.setItem(seenKey(userId), JSON.stringify(all));
+  } catch {
+    /* storage unavailable: unread dots just reset on refresh */
+  }
+};
+
+const channelAvatar = (name: string) =>
+  `https://ui-avatars.com/api/?background=e0e7ff&color=3730a3&bold=true&name=${encodeURIComponent(name)}`;
+
+// GET /chat/channels
+export const fetchChannels = createAsyncThunk<
+  { channels: ChatChannelDTO[]; seen: Record<string, string> },
+  void,
+  { state: RootState }
+>('chat/fetchChannels', async (_, { getState }) => {
+  const channels = await chatApi.channels();
+  return { channels, seen: readSeen(getState().auth.currentUser.id) };
+});
+
+// GET /classes/{id}/chat
+export const fetchMessages = createAsyncThunk<
+  { channelId: string; messages: ChatMessage[] },
+  { channelId: string; silent?: boolean },
+  { state: RootState }
+>('chat/fetchMessages', async ({ channelId }, { getState }) => {
+  const messages = await chatApi.getMessages(channelId);
+  const last = messages[messages.length - 1];
+  writeSeen(getState().auth.currentUser.id, channelId, last?.id);
+  return { channelId, messages };
+});
+
+// POST /classes/{id}/chat
+export const sendMessageApi = createAsyncThunk<ChatMessage, { channelId: string; content: string }, { state: RootState }>(
+  'chat/sendMessage',
+  async ({ channelId, content }, { getState }) => {
+    const saved = await chatApi.sendMessage(channelId, { content });
+    writeSeen(getState().auth.currentUser.id, channelId, saved.id);
+    return saved;
+  }
+);
 
 export const chatSlice = createSlice({
   name: 'chat',
@@ -136,43 +102,78 @@ export const chatSlice = createSlice({
   reducers: {
     setActiveChannel: (state, action: PayloadAction<string>) => {
       state.activeChannelId = action.payload;
-      const chan = state.channels.find(c => c.id === action.payload);
-      if (chan) {
-        chan.unreadCount = 0;
-      }
+      const chan = state.channels.find((c) => c.id === action.payload);
+      if (chan) chan.unreadCount = 0;
     },
-    sendMessage: (
-      state,
-      action: PayloadAction<{
-        senderId: string;
-        senderName: string;
-        senderRole: any;
-        senderAvatar: string;
-        content: string;
-        attachmentName?: string;
-      }>
-    ) => {
-      const newMsg: ChatMessage = {
-        id: `msg-${Date.now()}`,
-        channelId: state.activeChannelId,
-        senderId: action.payload.senderId,
-        senderName: action.payload.senderName,
-        senderRole: action.payload.senderRole,
-        senderAvatar: action.payload.senderAvatar,
-        content: action.payload.content,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        attachmentName: action.payload.attachmentName
-      };
-      state.messages.push(newMsg);
-
-      const chan = state.channels.find(c => c.id === state.activeChannelId);
-      if (chan) {
-        chan.lastMessage = action.payload.content;
-        chan.lastTime = 'Just now';
-      }
-    }
-  }
+  },
+  extraReducers: (builder) => {
+    builder
+      .addCase(fetchChannels.pending, (state) => {
+        state.loadingChannels = true;
+      })
+      .addCase(fetchChannels.fulfilled, (state, action) => {
+        const { channels, seen } = action.payload;
+        state.loadingChannels = false;
+        state.error = null;
+        state.channels = channels.map((c) => ({
+          id: c.id,
+          name: c.name,
+          type: 'class',
+          subject: c.subject,
+          batch: c.batch,
+          teacherName: c.teacherName,
+          memberCount: c.memberCount,
+          avatar: channelAvatar(c.subject || c.name),
+          lastMessage: c.lastMessage ?? undefined,
+          lastTime: c.lastTime ?? undefined,
+          lastMessageId: c.lastMessageId,
+          // a dot (1) when the newest message is one this user has not opened yet
+          unreadCount:
+            c.id !== state.activeChannelId && c.lastMessageId && seen[c.id] !== c.lastMessageId ? 1 : 0,
+        }));
+        if (!state.channels.some((c) => c.id === state.activeChannelId)) {
+          state.activeChannelId = state.channels[0]?.id ?? '';
+        }
+      })
+      .addCase(fetchChannels.rejected, (state, action) => {
+        state.loadingChannels = false;
+        state.error = action.error.message ?? 'Could not load chat channels';
+      })
+      .addCase(fetchMessages.pending, (state, action) => {
+        if (!action.meta.arg.silent) state.loadingMessages = true;
+      })
+      .addCase(fetchMessages.fulfilled, (state, action) => {
+        const { channelId, messages } = action.payload;
+        state.loadingMessages = false;
+        state.messages = [...state.messages.filter((m) => m.channelId !== channelId), ...messages];
+        const chan = state.channels.find((c) => c.id === channelId);
+        const last = messages[messages.length - 1];
+        if (chan) {
+          chan.unreadCount = 0;
+          if (last) {
+            chan.lastMessage = last.content;
+            chan.lastTime = last.timestamp;
+            chan.lastMessageId = last.id;
+          }
+        }
+      })
+      .addCase(fetchMessages.rejected, (state, action) => {
+        state.loadingMessages = false;
+        if (!action.meta.arg.silent) state.error = action.error.message ?? 'Could not load messages';
+      })
+      .addCase(sendMessageApi.fulfilled, (state, action) => {
+        const msg = action.payload;
+        if (!state.messages.some((m) => m.id === msg.id)) state.messages.push(msg);
+        const chan = state.channels.find((c) => c.id === msg.channelId);
+        if (chan) {
+          chan.lastMessage = msg.content;
+          chan.lastTime = 'Just now';
+          chan.lastMessageId = msg.id;
+        }
+      });
+  },
 });
 
-export const { setActiveChannel, sendMessage } = chatSlice.actions;
+// [CHANGED] sendMessage (local only) was removed: use sendMessageApi
+export const { setActiveChannel } = chatSlice.actions;
 export default chatSlice.reducer;

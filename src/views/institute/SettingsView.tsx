@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react'; // [CHANGED] added useEffect
 import { Settings, Globe, Bell, Building, Shield, Check, Save } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '../../store';
-import { updateSettings } from '../../store/instituteSlice';
+import { updateSettingsApi } from '../../store/instituteSlice'; // [CHANGED] was updateSettings (local only)
+import { errorMessage } from '../../api/client'; // [ADDED]
 import { setLanguage } from '../../store/authSlice';
 
 export const SettingsView: React.FC = () => {
@@ -11,6 +12,13 @@ export const SettingsView: React.FC = () => {
 
   const [formData, setFormData] = useState({ ...instituteSettings });
   const [savedNotice, setSavedNotice] = useState(false);
+  const [saving, setSaving] = useState(false); // [ADDED]
+  const [saveError, setSaveError] = useState<string | null>(null); // [ADDED]
+
+  // [ADDED] the settings arrive from the API after this page may already be open: copy them into the form
+  useEffect(() => {
+    setFormData({ ...instituteSettings });
+  }, [instituteSettings]);
 
   const languages = [
     { code: 'en', name: 'English', region: 'Default' },
@@ -19,11 +27,20 @@ export const SettingsView: React.FC = () => {
     { code: 'de', name: 'German (Deutsch)', region: 'Central Europe' },
   ];
 
-  const handleSave = (e: React.FormEvent) => {
+  // [CHANGED] PUT /admin/settings/institute
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    dispatch(updateSettings(formData));
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 2500);
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await dispatch(updateSettingsApi(formData)).unwrap();
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 2500);
+    } catch (err) {
+      setSaveError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -45,6 +62,13 @@ export const SettingsView: React.FC = () => {
           <p className="text-xs sm:text-sm font-semibold text-emerald-900">
             Settings updated and applied across all portals successfully!
           </p>
+        </div>
+      )}
+
+      {/* [ADDED] */}
+      {saveError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-xs sm:text-sm font-semibold text-rose-700">
+          {saveError}
         </div>
       )}
 
@@ -210,9 +234,10 @@ export const SettingsView: React.FC = () => {
         <div className="flex justify-end">
           <button
             type="submit"
+            disabled={saving} // [ADDED]
             className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs sm:text-sm rounded-xl shadow-md shadow-indigo-600/20 flex items-center gap-2"
           >
-            <Save className="w-4 h-4" /> Save System Settings
+            <Save className="w-4 h-4" /> {saving ? 'Saving…' : 'Save System Settings'}
           </button>
         </div>
       </form>

@@ -34,6 +34,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onNavigate,
 }) => {
   const { currentUser } = useAppSelector((state) => state.auth);
+  const staffCount = useAppSelector((state) => state.institute.staff.length); // [ADDED]
   const unreadMessagesCount = useAppSelector((state) =>
     state.chat.channels.reduce((acc, c) => acc + c.unreadCount, 0)
   );
@@ -44,7 +45,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       case 'institute':
         return [
           { id: 'admin-dashboard', label: 'Institute Overview', icon: LayoutDashboard },
-          { id: 'admin-staff', label: 'Staff & Faculty', icon: Users, badge: '5 Staff' },
+          // [CHANGED] badge shows the real number of staff accounts (was a fixed "5 Staff")
+          { id: 'admin-staff', label: 'Staff & Faculty', icon: Users, badge: staffCount > 0 ? `${staffCount} Staff` : undefined },
           { id: 'admin-academic-year', label: 'Academic Year', icon: CalendarRange },
           { id: 'admin-grading-scale', label: 'Grading Scale', icon: Sliders },
           { id: 'admin-sms-templates', label: 'SMS & Templates', icon: Send },

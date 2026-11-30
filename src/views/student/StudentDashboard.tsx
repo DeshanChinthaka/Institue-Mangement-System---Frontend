@@ -28,7 +28,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onNavigate }
   // [ADDED] Metrics returned by GET /student/dashboard.
   const { metrics: dashboardMetrics } = useAppSelector((state) => state.dashboard);
 
-  const studentResults = results.filter((r) => r.studentId === currentUser.id || r.studentId === 'stu-1');
+  // [CHANGED] the API only returns your own results; the old id filter never matched, so the list was empty
+  const studentResults = [...results].sort((a, b) => b.date.localeCompare(a.date));
+  const gpa = dashboardMetrics.gpa;
+  const bestRank = studentResults.length ? Math.min(...studentResults.map((r) => r.rank || Infinity)) : null;
+  const batches = Array.from(new Set(sessions.map((s) => s.batch))).join(', ');
+  // upcoming lectures: today's first, then the rest of the week
+  const upcoming = [...(dashboardMetrics.todaySchedule ?? []), ...sessions.filter((s) => s.status === 'Upcoming')]
+    .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i);
 
   return (
     <div className="space-y-6">
@@ -42,7 +49,16 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onNavigate }
             Hi, {currentUser.name}! 🚀
           </h2>
           <p className="text-sm text-emerald-100/90 mt-2 leading-relaxed">
-            Batch Alpha (Grade 12 STEM). You are ranked <strong>#2</strong> in your cohort with an outstanding <strong>3.88 GPA</strong>.
+            {/* [CHANGED] was a fixed sentence (rank #2, GPA 3.88) */}
+            {[batches, currentUser.grade].filter(Boolean).join(' • ') || 'Welcome back'}.{' '}
+            {gpa != null ? (
+              <>
+                Your GPA is <strong>{gpa.toFixed(2)}</strong>
+                {bestRank && bestRank !== Infinity ? <> and your best class rank is <strong>#{bestRank}</strong></> : null}.
+              </>
+            ) : (
+              <>Your GPA appears here once your first results are published.</>
+            )}
           </p>
         </div>
 
@@ -70,10 +86,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onNavigate }
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Cumulative GPA"
-          value="3.88 / 4.0"
-          change="Top 5% Tier"
-          isPositive={true}
-          subtitle="Honors distinction"
+          value={gpa != null ? `${gpa.toFixed(2)} / 4.0` : '—'} // [CHANGED] was fixed "3.88"
+          subtitle={dashboardMetrics.latestResult ? `Latest result: ${dashboardMetrics.latestResult}` : 'No published results yet'}
           icon={Award}
           iconColor="text-emerald-600"
           iconBg="bg-emerald-50"
@@ -81,17 +95,17 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onNavigate }
         <StatCard
           title="Attendance Rate"
           value={dashboardMetrics.attendanceRate != null ? `${dashboardMetrics.attendanceRate}%` : '—'}
-          change="Compliant"
-          isPositive={true}
-          subtitle="Above 85% requirement"
+          change={dashboardMetrics.attendanceRate != null ? (dashboardMetrics.attendanceRate >= 85 ? 'Compliant' : 'Below 85%') : undefined}
+          isPositive={dashboardMetrics.attendanceRate == null || dashboardMetrics.attendanceRate >= 85}
+          subtitle="85% attendance required"
           icon={TrendingUp}
           iconColor="text-blue-600"
           iconBg="bg-blue-50"
         />
         <StatCard
           title="Enrolled Subjects"
-          value="4"
-          subtitle="STEM Specialization"
+          value={dashboardMetrics.enrolledSubjects ?? '—'} // [CHANGED] was fixed "4"
+          subtitle={dashboardMetrics.nextExamTitle ? `Next exam: ${dashboardMetrics.nextExamTitle} (${dashboardMetrics.nextExam})` : 'No upcoming exams'}
           icon={BookOpen}
           iconColor="text-indigo-600"
           iconBg="bg-indigo-50"
@@ -128,7 +142,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onNavigate }
           </div>
 
           <div className="mt-4 space-y-3.5">
-            {sessions.slice(0, 3).map((session) => (
+            {/* [ADDED] */}
+            {upcoming.length === 0 && <p className="text-sm text-slate-500 py-4">No upcoming lectures this week.</p>}
+            {upcoming.slice(0, 3).map((session) => ( // [CHANGED] today first, then later this week
               <div
                 key={session.id}
                 className="p-4 rounded-2xl border border-slate-200/80 hover:border-emerald-300 hover:shadow-sm bg-slate-50/50 hover:bg-white transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -184,6 +200,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onNavigate }
             </div>
 
             <div className="mt-4 space-y-3.5">
+              {/* [ADDED] */}
+              {studentResults.length === 0 && <p className="text-sm text-slate-500 py-4">No published results yet.</p>}
               {studentResults.slice(0, 3).map((res) => (
                 <div
                   key={res.id}

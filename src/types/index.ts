@@ -55,6 +55,8 @@ export interface ClassSession {
   room: string;
   status: 'Upcoming' | 'Live' | 'Completed';
   color: string;
+  classId?: string; // [ADDED] backend class id
+  durationMinutes?: number; // [ADDED]
 }
 
 export interface AttendanceRecord {
@@ -81,6 +83,7 @@ export interface Exam {
   passingMarks: number;
   room: string;
   status: 'Upcoming' | 'Ongoing' | 'Graded';
+  classId?: string; // [ADDED] which class sits the exam
 }
 
 export interface ExamResult {
@@ -159,6 +162,8 @@ export interface StaffMember {
   phone: string;
   status: 'Active' | 'Inactive';
   permissions: string[];
+  accountType?: 'ADMIN' | 'STAFF' | 'TEACHER'; // [ADDED] which portal the person signs in to
+  temporaryPassword?: string | null; // [ADDED] only returned when a new member is created
 }
 
 export interface GradingScaleItem {
@@ -206,4 +211,62 @@ export interface StudentNote {
   content: string;
   date: string;
   tags: string[];
+}
+
+// [ADDED] ---------- types used by the newly integrated pages ----------
+
+/** A class the signed in teacher teaches (GET /teacher/classes) */
+export interface ClassInfo {
+  id: string;
+  name: string;
+  subject: string;
+  teacherName: string;
+  grade: string;
+  batch: string;
+  capacity: number;
+  enrolledCount: number;
+  monthlyFee: number;
+  hall: string;
+  status: string;
+  attendanceRate?: number | null; // admin listing only
+  scheduleSummary?: string | null; // admin listing only, e.g. "Mon & Thu (09:00 AM)"
+}
+
+/** One row of the grading modal (GET /teacher/exams/{id}/marksheet) */
+export interface MarkSheetRow {
+  studentId: string;
+  name: string;
+  rollNumber: string;
+  marks: number | null;
+  grade: string | null;
+  feedback: string | null;
+}
+
+/** Institute Settings page (GET /admin/settings/institute) */
+export interface InstituteSettings {
+  instituteName: string;
+  tagline: string;
+  contactEmail: string;
+  contactPhone: string;
+  address: string;
+  currency: string;
+  timezone: string;
+  enableSmsNotifications: boolean;
+  enableEmailDigests: boolean;
+  defaultGradingSystem: string;
+}
+
+/** Digital ID card data (GET /student/qr) */
+export interface StudentQrPass {
+  studentId: number;
+  studentCode: string;
+  qrToken: string;
+  studentName: string;
+  grade: string | null;
+  avatar: string | null;
+  batches: string;
+  classes: string[];
+  schoolName: string | null;
+  academicYear: string | null;
+  validUntil: string | null;
 }

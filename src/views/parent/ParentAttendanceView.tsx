@@ -1,13 +1,16 @@
 import React from 'react';
 import { ClipboardCheck, CheckCircle2, AlertTriangle, Calendar, Clock } from 'lucide-react';
 import { useAppSelector } from '../../store';
+import { useSelectedChild } from '../../hooks/useSelectedChild'; // [ADDED]
 import { Badge } from '../../components/common/Badge';
 
 export const ParentAttendanceView: React.FC = () => {
-  const { records } = useAppSelector((state) => state.attendance);
+  const { records, loading } = useAppSelector((state) => state.attendance);
+  const child = useSelectedChild(); // [ADDED]
 
-  // Focus on child 'stu-1'
-  const childRecords = records.filter((r) => r.studentId === 'stu-1');
+  // [CHANGED] GET /parent/children/{id}/attendance only returns this child's records. The old filter ('stu-1')
+  // never matched the id the API returns, so the table was always empty.
+  const childRecords = records;
 
   const presentCount = childRecords.filter((r) => r.status === 'Present').length;
   const lateCount = childRecords.filter((r) => r.status === 'Late').length;
@@ -20,7 +23,7 @@ export const ParentAttendanceView: React.FC = () => {
           Child Attendance & Presence Tracker
         </h2>
         <p className="text-xs sm:text-sm text-slate-500 mt-1">
-          Figma Screen: "Attendance" — Real-time entrance gate scans and class session presence for Alex Morgan
+          QR scans and manual register entries for {child?.name ?? 'your child'}
         </p>
       </div>
 
@@ -73,11 +76,19 @@ export const ParentAttendanceView: React.FC = () => {
                 <th className="py-3.5 pl-6">Date</th>
                 <th className="py-3.5">Subject</th>
                 <th className="py-3.5">Class Time</th>
-                <th className="py-3.5">Scan Location</th>
+                <th className="py-3.5">Marked By</th>{/* [CHANGED] was "Scan Location" with a fixed value */}
                 <th className="py-3.5 pr-6 text-right">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
+              {/* [ADDED] */}
+              {childRecords.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-slate-500">
+                    {loading ? 'Loading attendance…' : 'No attendance has been recorded yet.'}
+                  </td>
+                </tr>
+              )}
               {childRecords.map((rec) => (
                 <tr key={rec.id} className="hover:bg-slate-50/60 transition-colors">
                   <td className="py-3.5 pl-6 font-medium text-slate-900">
@@ -87,9 +98,9 @@ export const ParentAttendanceView: React.FC = () => {
                     {rec.subject}
                   </td>
                   <td className="py-3.5 text-slate-500 font-mono text-xs">
-                    {rec.time || '09:00 AM'}
+                    {rec.time || '—'}
                   </td>
-                  <td className="py-3.5 text-slate-600">Gate Scanner B • Hall B-201</td>
+                  <td className="py-3.5 text-slate-600">{rec.markedBy}</td>
                   <td className="py-3.5 pr-6 text-right">
                     <Badge
                       variant={

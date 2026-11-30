@@ -15,6 +15,7 @@ import {
 import { StatCard } from '../../components/common/StatCard';
 import { Badge } from '../../components/common/Badge';
 import { useAppSelector } from '../../store';
+import { useSelectedChild } from '../../hooks/useSelectedChild'; // [ADDED]
 
 interface ParentDashboardProps {
   onNavigate: (view: string) => void;
@@ -22,14 +23,31 @@ interface ParentDashboardProps {
 
 export const ParentDashboard: React.FC<ParentDashboardProps> = ({ onNavigate }) => {
   const { currentUser } = useAppSelector((state) => state.auth);
-  const { students } = useAppSelector((state) => state.attendance);
+  // [CHANGED] was the sample student "stu-1". Now the linked child from GET /parent/dashboard
+  // and that child's own invoices, results, exams and attendance from the API.
   const { invoices } = useAppSelector((state) => state.fees);
   const { results, exams } = useAppSelector((state) => state.exams);
+  const { records } = useAppSelector((state) => state.attendance);
+  const dashboardLoading = useAppSelector((state) => state.dashboard.loading);
+  const linked = useSelectedChild();
 
-  const child = students.find((s) => s.id === 'stu-1') || students[0];
-  const pendingInvoice = invoices.find((inv) => inv.studentId === child.id && inv.status !== 'Paid');
-  const recentResult = results.find((r) => r.studentId === child.id);
-  const nextExam = exams.find((e) => e.status === 'Upcoming');
+  const childId = linked ? String(linked.numericId) : '';
+  const child = {
+    name: linked?.name ?? (dashboardLoading ? 'Loading…' : 'No linked child'),
+    grade: linked?.grade ?? '—',
+    attendanceRate: linked?.attendanceRate,
+    gpa: linked?.gpa,
+  };
+  const unpaid = invoices
+    .filter((inv) => inv.studentId === childId && inv.status !== 'Paid')
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const pendingInvoice = unpaid[0];
+  const totalDue = unpaid.reduce((sum, inv) => sum + inv.amount, 0);
+  const recentResult = [...results].sort((a, b) => b.date.localeCompare(a.date))[0];
+  const today = new Date().toLocaleDateString('en-CA');
+  const nextExam = exams.find((e) => e.status !== 'Graded' && e.date >= today);
+  const latestAttendance = records[0]; // newest first
+  const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
 
   return (
     <div className="space-y-6">
@@ -43,7 +61,14 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({ onNavigate }) 
             Welcome, {currentUser.name}
           </h2>
           <p className="text-sm text-purple-100/90 mt-2 leading-relaxed">
-            Monitoring progress for: <strong className="text-white underline decoration-purple-400">{child.name}</strong> ({child.grade}). Overall attendance is strong at <strong>{child.attendanceRate}%</strong>.
+            Monitoring progress for: <strong className="text-white underline decoration-purple-400">{child.name}</strong> ({child.grade}).{' '}
+            {child.attendanceRate != null ? (
+              <>
+                Overall attendance is <strong>{child.attendanceRate}%</strong>.
+              </>
+            ) : (
+              <>No attendance has been recorded yet.</>
+            )}
           </p>
         </div>
 
@@ -71,28 +96,28 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({ onNavigate }) 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Child's GPA"
-          value={`${child.overallGpa} / 4.0`}
-          change="Top Rank #2"
+          value={child.gpa != null ? `${child.gpa.toFixed(2)} / 4.0` : '—'} // [CHANGED] real GPA from the grading scale
+          change={recentResult ? `Best rank #${Math.min(...results.map((r) => r.rank || Infinity))}` : undefined}
           isPositive={true}
-          subtitle="Honors standing"
+          subtitle={results.length ? `${results.length} published result${results.length === 1 ? '' : 's'}` : 'No published results yet'}
           icon={Award}
           iconColor="text-emerald-600"
           iconBg="bg-emerald-50"
         />
         <StatCard
           title="Attendance Record"
-          value={`${child.attendanceRate}%`}
-          change="Verified"
-          isPositive={true}
-          subtitle="QR Gate synced daily"
+          value={child.attendanceRate != null ? `${child.attendanceRate}%` : '—'}
+          change={child.attendanceRate != null ? (child.attendanceRate >= 85 ? 'On track' : 'Below 85%') : undefined}
+          isPositive={child.attendanceRate == null || child.attendanceRate >= 85}
+          subtitle={`${records.length} session${records.length === 1 ? '' : 's'} recorded`}
           icon={ClipboardCheck}
           iconColor="text-blue-600"
           iconBg="bg-blue-50"
         />
         <StatCard
           title="Fee Status"
-          value={pendingInvoice ? `Rs. ${pendingInvoice.amount.toLocaleString()}` : 'All Cleared'}
-          change={pendingInvoice ? 'Due Nov 15' : 'No dues'}
+          value={pendingInvoice ? `Rs. ${totalDue.toLocaleString()}` : 'All Cleared'}
+          change={pendingInvoice ? `Due ${shortDate(pendingInvoice.dueDate)}` : 'No dues'} // [CHANGED] was fixed "Due Nov 15"
           isPositive={!pendingInvoice}
           subtitle={pendingInvoice ? pendingInvoice.title : 'All invoices paid'}
           icon={CreditCard}
@@ -101,8 +126,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({ onNavigate }) 
         />
         <StatCard
           title="Next Scheduled Exam"
-          value="Nov 05"
-          subtitle={nextExam ? nextExam.title : 'Quantum Mechanics'}
+          value={nextExam ? shortDate(nextExam.date) : '—'} // [CHANGED] was fixed "Nov 05"
+          subtitle={nextExam ? nextExam.title : 'No upcoming exams'}
           icon={Calendar}
           iconColor="text-indigo-600"
           iconBg="bg-indigo-50"
@@ -131,6 +156,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({ onNavigate }) 
           </div>
 
           <div className="mt-4 space-y-3.5">
+            {/* [ADDED] */}
+            {!recentResult && <p className="text-sm text-slate-500">No published results yet.</p>}
             {recentResult && (
               <div className="p-4 rounded-2xl border border-purple-100 bg-purple-50/40">
                 <div className="flex items-center justify-between">
@@ -152,18 +179,32 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({ onNavigate }) 
               </div>
             )}
 
+            {/* [CHANGED] the latest real attendance record (was a fixed "Present & On-Time") */}
             <div className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50 flex items-center justify-between">
               <div>
                 <p className="text-xs font-bold text-slate-800">
-                  Daily Attendance Log ({new Date().toISOString().split('T')[0]})
+                  Latest Attendance{latestAttendance ? ` (${latestAttendance.date})` : ''}
                 </p>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Quantum Physics lecture at 09:00 AM • Hall B-201
+                  {latestAttendance
+                    ? `${latestAttendance.subject} lecture${latestAttendance.time ? ` • marked at ${latestAttendance.time}` : ''}`
+                    : 'No attendance recorded yet'}
                 </p>
               </div>
-              <Badge variant="success" dot={true}>
-                Present & On-Time
-              </Badge>
+              {latestAttendance && (
+                <Badge
+                  variant={
+                    latestAttendance.status === 'Present'
+                      ? 'success'
+                      : latestAttendance.status === 'Absent'
+                      ? 'danger'
+                      : 'warning'
+                  }
+                  dot={true}
+                >
+                  {latestAttendance.status}
+                </Badge>
+              )}
             </div>
           </div>
         </div>
@@ -196,8 +237,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({ onNavigate }) 
                 <MessageSquare className="w-5 h-5" />
               </div>
               <div>
-                <p className="text-xs font-bold text-indigo-950">Teacher Direct Chat</p>
-                <p className="text-[11px] text-indigo-700">Discuss progress with faculty</p>
+                <p className="text-xs font-bold text-indigo-950">Class Chat</p>
+                <p className="text-[11px] text-indigo-700">Message your child's class teachers</p>
               </div>
             </button>
 

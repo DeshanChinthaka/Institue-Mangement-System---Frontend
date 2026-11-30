@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { CreditCard, Download, CheckCircle2, AlertCircle, ShieldCheck, DollarSign } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '../../store';
-import { payInvoice, setFeeFilter } from '../../store/feesSlice';
+import { payInvoiceApi, setFeeFilter } from '../../store/feesSlice'; // [CHANGED] was payInvoice (local only)
+import { feeApi } from '../../api/services'; // [ADDED] receipt download
+import { errorMessage } from '../../api/client'; // [ADDED]
 import { FeeInvoice } from '../../types';
 import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
@@ -12,27 +14,49 @@ export const ParentFeesView: React.FC = () => {
 
   const [selectedInvoice, setSelectedInvoice] = useState<FeeInvoice | null>(null);
   const [isPayModalOpen, setIsPayModalOpen] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState('Credit Card (Visa ending in 8841)');
+  // [CHANGED] values are the backend payment codes (payments.method is CARD / BANK_TRANSFER / ONLINE / CASH)
+  const [paymentMethod, setPaymentMethod] = useState('CARD');
   const [paymentSuccess, setPaymentSuccess] = useState(false);
+  const [paying, setPaying] = useState(false); // [ADDED]
+  const [payError, setPayError] = useState<string | null>(null); // [ADDED]
+  const [downloadingId, setDownloadingId] = useState<string | null>(null); // [ADDED]
+  const noInvoicesAtAll = useAppSelector((state) => state.fees.invoices.length === 0); // [ADDED]
 
   const handleOpenPay = (inv: FeeInvoice) => {
     setSelectedInvoice(inv);
+    setPayError(null); // [ADDED]
     setIsPayModalOpen(true);
   };
 
-  const handleConfirmPayment = (e: React.FormEvent) => {
+  // [CHANGED] POST /parent/fees/{id}/pay. The invoice becomes "Paid" only after the server accepts it.
+  const handleConfirmPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedInvoice) return;
 
-    dispatch(
-      payInvoice({
-        invoiceId: selectedInvoice.id,
-        paymentMethod,
-      })
-    );
-    setIsPayModalOpen(false);
-    setPaymentSuccess(true);
-    setTimeout(() => setPaymentSuccess(false), 3000);
+    setPaying(true);
+    setPayError(null);
+    try {
+      await dispatch(payInvoiceApi({ invoiceId: selectedInvoice.id, paymentMethod })).unwrap();
+      setIsPayModalOpen(false);
+      setPaymentSuccess(true);
+      setTimeout(() => setPaymentSuccess(false), 4000);
+    } catch (err) {
+      setPayError(errorMessage(err));
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  // [ADDED] GET /parent/fees/{id}/receipt (PDF)
+  const handleReceipt = async (invoiceId: string) => {
+    setDownloadingId(invoiceId);
+    try {
+      await feeApi.downloadReceipt(invoiceId);
+    } catch (err) {
+      alert(errorMessage(err));
+    } finally {
+      setDownloadingId(null);
+    }
   };
 
   const filteredInvoices = invoices.filter((inv) => {
@@ -61,7 +85,7 @@ export const ParentFeesView: React.FC = () => {
               Payment Confirmed & Verified!
             </p>
             <p className="text-xs text-emerald-700">
-              Official tax invoice & receipt has been sent to your registered email.
+              The invoice is marked as paid. Use the Receipt button to download the PDF receipt.
             </p>
           </div>
         </div>
@@ -100,6 +124,14 @@ export const ParentFeesView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
+              {/* [ADDED] */}
+              {filteredInvoices.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-slate-500">
+                    {noInvoicesAtAll && filterStatus === 'All' ? 'No invoices have been issued yet.' : `No ${filterStatus.toLowerCase()} invoices.`}
+                  </td>
+                </tr>
+              )}
               {filteredInvoices.map((inv) => (
                 <tr key={inv.id} className="hover:bg-slate-50/60 transition-colors">
                   <td className="py-4 pl-6 font-mono text-xs font-bold text-slate-600">
@@ -135,12 +167,11 @@ export const ParentFeesView: React.FC = () => {
                   <td className="py-4 pr-6 text-right">
                     {inv.status === 'Paid' ? (
                       <button
-                        onClick={() =>
-                          alert(`Downloading Official Payment Receipt for ${inv.invoiceNumber}`)
-                        }
-                        className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-lg transition-colors inline-flex items-center gap-1.5"
+                        onClick={() => handleReceipt(inv.id)} // [CHANGED] was an alert
+                        disabled={downloadingId === inv.id}
+                        className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 font-semibold text-xs rounded-lg transition-colors inline-flex items-center gap-1.5"
                       >
-                        <Download className="w-3.5 h-3.5" /> Receipt
+                        <Download className="w-3.5 h-3.5" /> {downloadingId === inv.id ? 'Downloading…' : 'Receipt'}
                       </button>
                     ) : (
                       <button
@@ -188,28 +219,25 @@ export const ParentFeesView: React.FC = () => {
               onChange={(e) => setPaymentMethod(e.target.value)}
               className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/20 font-semibold"
             >
-              <option value="Commercial Bank Visa Card (ending in 8841)">
-                Commercial Bank Visa Card ending in 8841 (Default)
-              </option>
-              <option value="Sampath Bank Mastercard (ending in 2041)">
-                Sampath Bank Mastercard ending in 2041
-              </option>
-              <option value="Hatton National Bank (HNB) Direct Transfer">
-                Hatton National Bank (HNB) Direct Transfer
-              </option>
-              <option value="Bank of Ceylon (BOC) Online Banking">
-                Bank of Ceylon (BOC) Online Banking
-              </option>
-              <option value="Frimi / Genie / LANKAQR Mobile Wallet">
-                Frimi / Genie / LANKAQR Mobile Wallet
-              </option>
+              {/* [CHANGED] the made-up saved cards were removed; the value is the backend payment code */}
+              <option value="CARD">Credit / Debit Card</option>
+              <option value="BANK_TRANSFER">Direct Bank Transfer</option>
+              <option value="ONLINE">Online Banking / Mobile Wallet (LANKAQR, Genie)</option>
             </select>
           </div>
 
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-500 flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
-            <span>256-bit encrypted SSL checkout with instant receipt generation.</span>
+            {/* [CHANGED] honest note: there is no payment gateway yet, the payment is only recorded */}
+            <span>This records the payment against the invoice and generates a receipt. No card is charged yet.</span>
           </div>
+
+          {/* [ADDED] */}
+          {payError && (
+            <p className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+              {payError}
+            </p>
+          )}
 
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
             <button
@@ -221,9 +249,10 @@ export const ParentFeesView: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white rounded-xl shadow-md shadow-purple-600/20"
+              disabled={paying} // [ADDED]
+              className="px-5 py-2 text-xs font-semibold bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white rounded-xl shadow-md shadow-purple-600/20"
             >
-              Confirm & Pay Rs. {selectedInvoice?.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {paying ? 'Processing… ' : 'Confirm & Pay '}Rs. {selectedInvoice?.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </button>
           </div>
         </form>

@@ -4,12 +4,11 @@ import { useAppSelector } from '../../store';
 import { Badge } from '../../components/common/Badge';
 
 export const StudentAttendanceView: React.FC = () => {
-  const { records } = useAppSelector((state) => state.attendance);
-  const { currentUser } = useAppSelector((state) => state.auth);
+  const { records, loading } = useAppSelector((state) => state.attendance);
 
-  const studentRecords = records.filter(
-    (r) => r.studentId === currentUser.id || r.studentId === 'stu-1'
-  );
+  // [CHANGED] GET /student/attendance already returns only your records. The old filter compared against the
+  // user id / 'stu-1', which never matches the student id from the API, so the table was always empty.
+  const studentRecords = records;
 
   const presentSessions = studentRecords.filter((r) => r.status === 'Present').length;
   const lateSessions = studentRecords.filter((r) => r.status === 'Late').length;
@@ -99,6 +98,14 @@ export const StudentAttendanceView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
+              {/* [ADDED] */}
+              {studentRecords.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-slate-500">
+                    {loading ? 'Loading attendance…' : 'No attendance has been recorded for you yet.'}
+                  </td>
+                </tr>
+              )}
               {studentRecords.map((rec) => (
                 <tr key={rec.id} className="hover:bg-slate-50/60 transition-colors">
                   <td className="py-3.5 pl-6 font-medium text-slate-900">

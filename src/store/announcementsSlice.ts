@@ -94,50 +94,7 @@ import { Announcement } from '../types';
 import { createAsyncThunk } from '@reduxjs/toolkit';
 import { announcementApi } from '../api/services';
 
-const INITIAL_ANNOUNCEMENTS: Announcement[] = [
-  {
-    id: 'ann-1',
-    title: 'Mid-Term Examination Schedule Released (Semester Fall 2026)',
-    content: 'The official datesheets for the upcoming Mid-Term examinations across Science, Mathematics, and Computing have now been uploaded to the portal. Please review your respective schedule and venue requirements.',
-    author: 'Dr. Alistair Vance',
-    authorRole: 'institute',
-    targetAudience: 'All',
-    date: '2026-10-21',
-    priority: 'High',
-    pinned: true
-  },
-  {
-    id: 'ann-2',
-    title: 'Physics Practical Lab Guidelines & Safety Equipment Notice',
-    content: 'All students enrolled in Quantum Mechanics and Electromagnetism sessions must bring their lab manuals and wear protective eyewear during Tuesday laboratory experiments.',
-    author: 'Prof. Sarah Jenkins',
-    authorRole: 'teacher',
-    targetAudience: 'Students',
-    date: '2026-10-20',
-    priority: 'Normal'
-  },
-  {
-    id: 'ann-3',
-    title: 'Upcoming Parent-Teacher Consultations & Academic Review',
-    content: 'Parent-Teacher conference meetings for Term 3 will be conducted both online and in-campus on Saturday, Nov 14th. Parents can schedule one-on-one appointments through the messages portal.',
-    author: 'Central Administration',
-    authorRole: 'institute',
-    targetAudience: 'Parents',
-    date: '2026-10-18',
-    priority: 'High',
-    pinned: true
-  },
-  {
-    id: 'ann-4',
-    title: 'Annual STEM Science Fair 2026 Registrations Open',
-    content: 'We invite ambitious projects in Robotics, Renewable Energy, and Applied AI. Selected teams will receive lab sponsorship and research mentorship.',
-    author: 'Prof. Sarah Jenkins',
-    authorRole: 'teacher',
-    targetAudience: 'Students',
-    date: '2026-10-15',
-    priority: 'Low'
-  }
-];
+// [CHANGED] the sample announcements (INITIAL_ANNOUNCEMENTS) were removed; the list comes from GET /announcements
 
 interface AnnouncementsState {
   announcements: Announcement[];
@@ -145,7 +102,7 @@ interface AnnouncementsState {
 }
 
 const initialState: AnnouncementsState = {
-  announcements: INITIAL_ANNOUNCEMENTS,
+  announcements: [],
   filterAudience: 'All'
 };
 

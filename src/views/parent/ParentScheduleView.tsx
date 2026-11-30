@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
 import { Calendar, Clock, MapPin, Award, BookOpen } from 'lucide-react';
 import { useAppSelector } from '../../store';
+import { useSelectedChild } from '../../hooks/useSelectedChild'; // [ADDED]
 import { Badge } from '../../components/common/Badge';
 
 export const ParentScheduleView: React.FC = () => {
-  const { sessions } = useAppSelector((state) => state.schedule);
+  // [CHANGED] sessions = the child's weekly timetable (GET /parent/children/{id}/schedule)
+  // and exams = the child's exam datesheet (GET /parent/children/{id}/exams); both were sample data before
+  const { sessions, loading } = useAppSelector((state) => state.schedule);
   const { exams } = useAppSelector((state) => state.exams);
+  const child = useSelectedChild();
   const [activeTab, setActiveTab] = useState<'classes' | 'exams'>('classes');
 
   return (
@@ -16,7 +20,7 @@ export const ParentScheduleView: React.FC = () => {
             Class Timetable & Examination Datesheet
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Figma Screens: "Schedule" & "Exam schedule" — Weekly lecture commitments and upcoming mid-term dates
+            Weekly lectures and upcoming exams for {child?.name ?? 'your child'}
           </p>
         </div>
 
@@ -47,6 +51,12 @@ export const ParentScheduleView: React.FC = () => {
 
       {activeTab === 'classes' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {/* [ADDED] */}
+          {sessions.length === 0 && (
+            <div className="md:col-span-2 lg:col-span-3 bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
+              {loading ? 'Loading timetable…' : 'No lectures on the timetable yet.'}
+            </div>
+          )}
           {sessions.map((session) => (
             <div
               key={session.id}
@@ -89,6 +99,12 @@ export const ParentScheduleView: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* [ADDED] */}
+          {exams.length === 0 && (
+            <div className="md:col-span-2 bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
+              No exams have been scheduled yet.
+            </div>
+          )}
           {exams.map((exam) => (
             <div
               key={exam.id}

@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
 import { Sliders, Award, Edit2, Check, AlertCircle } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '../../store';
-import { updateGradingScaleItem } from '../../store/instituteSlice';
+import { updateGradeApi } from '../../store/instituteSlice'; // [CHANGED] was updateGradingScaleItem (local only)
+import { errorMessage } from '../../api/client'; // [ADDED]
 import { GradingScaleItem } from '../../types';
 import { Modal } from '../../components/common/Modal';
 
 export const GradingScaleView: React.FC = () => {
   const dispatch = useAppDispatch();
-  const { gradingScale } = useAppSelector((state) => state.institute);
+  const { gradingScale, loading } = useAppSelector((state) => state.institute);
+  const [saving, setSaving] = useState(false); // [ADDED]
+  const [formError, setFormError] = useState<string | null>(null); // [ADDED]
 
   const [selectedItem, setSelectedItem] = useState<GradingScaleItem | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -25,24 +28,33 @@ export const GradingScaleView: React.FC = () => {
     setEditMax(item.maxPercentage);
     setEditGpa(item.gradePoint);
     setEditDesc(item.description);
+    setFormError(null); // [ADDED]
     setIsModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  // [CHANGED] PUT /admin/settings/grading-scale/{id}. New marks are graded with these bands.
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedItem) return;
-
-    dispatch(
-      updateGradingScaleItem({
-        id: selectedItem.id,
-        grade: editGrade,
-        minPercentage: Number(editMin),
-        maxPercentage: Number(editMax),
-        gradePoint: Number(editGpa),
-        description: editDesc,
-      })
-    );
-    setIsModalOpen(false);
+    setSaving(true);
+    setFormError(null);
+    try {
+      await dispatch(
+        updateGradeApi({
+          id: selectedItem.id,
+          grade: editGrade,
+          minPercentage: Number(editMin),
+          maxPercentage: Number(editMax),
+          gradePoint: Number(editGpa),
+          description: editDesc,
+        })
+      ).unwrap();
+      setIsModalOpen(false);
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -65,7 +77,7 @@ export const GradingScaleView: React.FC = () => {
             </h3>
           </div>
           <span className="text-xs text-slate-500 font-medium">
-            Active for all 2026 examination calculations
+            Used to grade every new mark entered by teachers
           </span>
         </div>
 
@@ -81,6 +93,14 @@ export const GradingScaleView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
+              {/* [ADDED] loading / empty state */}
+              {gradingScale.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-slate-500">
+                    {loading ? 'Loading grading scale…' : 'No grade bands found.'}
+                  </td>
+                </tr>
+              )}
               {gradingScale.map((item) => (
                 <tr key={item.id} className="hover:bg-slate-50/60 transition-colors">
                   <td className="py-4 pl-6">
@@ -196,6 +216,13 @@ export const GradingScaleView: React.FC = () => {
             />
           </div>
 
+          {/* [ADDED] */}
+          {formError && (
+            <p className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+              {formError}
+            </p>
+          )}
+
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
             <button
               type="button"
@@ -206,9 +233,10 @@ export const GradingScaleView: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md shadow-indigo-600/20"
+              disabled={saving} // [ADDED]
+              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl shadow-md shadow-indigo-600/20"
             >
-              Save Grade Threshold
+              {saving ? 'Saving…' : 'Save Grade Threshold'}
             </button>
           </div>
         </form>

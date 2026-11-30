@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react'; // [CHANGED] added useEffect, useState
 import {
   Users,
   GraduationCap,
@@ -16,18 +16,36 @@ import {
 import { StatCard } from '../../components/common/StatCard';
 import { Badge } from '../../components/common/Badge';
 import { useAppSelector } from '../../store';
+import { classApi } from '../../api/services'; // [ADDED]
+import { ClassInfo } from '../../types'; // [ADDED]
 
 interface InstituteDashboardProps {
   onNavigate: (view: string) => void;
 }
 
 export const InstituteDashboard: React.FC<InstituteDashboardProps> = ({ onNavigate }) => {
-  const { students } = useAppSelector((state) => state.attendance);
+  // [CHANGED] no longer reads the sample student list; every number comes from GET /admin/dashboard
   const { staff, auditLogs } = useAppSelector((state) => state.institute);
   const { invoices } = useAppSelector((state) => state.fees);
   // [ADDED] Metrics returned by GET /admin/dashboard.
   const { metrics: dashboardMetrics, loading: dashboardLoading } = useAppSelector((state) => state.dashboard);
 
+  // [ADDED] real classes for the batch table (GET /admin/classes)
+  const [classes, setClasses] = useState<ClassInfo[]>([]);
+  const [classesLoading, setClassesLoading] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    classApi
+      .adminClasses()
+      .then((list) => alive && setClasses(list))
+      .catch(() => alive && setClasses([]))
+      .finally(() => alive && setClassesLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // fall back to the invoices list while the dashboard request is still running
   const totalRevenueCollected = invoices
     .filter((inv) => inv.status === 'Paid')
     .reduce((sum, inv) => sum + inv.amount, 0);
@@ -36,9 +54,10 @@ export const InstituteDashboard: React.FC<InstituteDashboardProps> = ({ onNaviga
     .filter((inv) => inv.status !== 'Paid')
     .reduce((sum, inv) => sum + inv.amount, 0);
 
-  const avgAttendance = (
-    students.reduce((acc, s) => acc + s.attendanceRate, 0) / (students.length || 1)
-  ).toFixed(1);
+  const collected = Number(dashboardMetrics.totalRevenueCollected ?? totalRevenueCollected);
+  const pending = Number(dashboardMetrics.pendingRevenue ?? pendingRevenue);
+  const collectionRate = collected + pending > 0 ? ((collected / (collected + pending)) * 100).toFixed(1) : null;
+  const avgAttendance = dashboardMetrics.avgAttendance;
 
   return (
     <div className="space-y-6">
@@ -81,10 +100,8 @@ export const InstituteDashboard: React.FC<InstituteDashboardProps> = ({ onNaviga
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Total Enrolled Students"
-          value={dashboardMetrics.totalEnrolledStudents ?? students.length * 28 + 4}
-          change="8.4% this term"
-          isPositive={true}
-          subtitle="Across STEM & Advanced batches"
+          value={dashboardMetrics.totalEnrolledStudents ?? '—'}
+          subtitle={`Across ${dashboardMetrics.totalClasses ?? classes.length} classes`}
           icon={GraduationCap}
           iconColor="text-emerald-600"
           iconBg="bg-emerald-50"
@@ -92,27 +109,25 @@ export const InstituteDashboard: React.FC<InstituteDashboardProps> = ({ onNaviga
         <StatCard
           title="Active Faculty & Staff"
           value={dashboardMetrics.activeStaff ?? staff.length}
-          subtitle="All departments verified"
+          subtitle={`${staff.length} accounts in the directory`}
           icon={Users}
           iconColor="text-blue-600"
           iconBg="bg-blue-50"
         />
         <StatCard
           title="Term Fee Collections"
-          value={`Rs. ${(dashboardMetrics.totalRevenueCollected ?? totalRevenueCollected).toLocaleString()}`}
-          change={`Rs. ${(dashboardMetrics.pendingRevenue ?? pendingRevenue).toLocaleString()} pending`}
-          isPositive={false}
-          subtitle="94.2% collection rate"
+          value={`Rs. ${collected.toLocaleString()}`}
+          change={`Rs. ${pending.toLocaleString()} pending`}
+          isPositive={pending === 0}
+          subtitle={collectionRate ? `${collectionRate}% collection rate` : 'No invoices issued yet'}
           icon={CreditCard}
           iconColor="text-indigo-600"
           iconBg="bg-indigo-50"
         />
         <StatCard
           title="Average Attendance"
-          value={`${dashboardMetrics.avgAttendance ?? avgAttendance}%`}
-          change="2.1% this week"
-          isPositive={true}
-          subtitle="Monitored daily via QR & manual"
+          value={avgAttendance != null ? `${avgAttendance}%` : '—'}
+          subtitle={avgAttendance != null ? 'All marked sessions (QR & manual)' : 'No attendance marked yet'}
           icon={ClipboardCheck}
           iconColor="text-purple-600"
           iconBg="bg-purple-50"
@@ -152,65 +167,49 @@ export const InstituteDashboard: React.FC<InstituteDashboardProps> = ({ onNaviga
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                <tr className="hover:bg-slate-50/60 transition-colors">
-                  <td className="py-3.5 pl-2 font-medium text-slate-900">
-                    <div>Batch Alpha (2026) - Advanced Physics</div>
-                    <span className="text-[11px] text-slate-400">Mon & Thu (09:00 AM)</span>
-                  </td>
-                  <td className="py-3.5 text-slate-600">Prof. Sarah Jenkins</td>
-                  <td className="py-3.5 text-center font-semibold text-slate-800">32</td>
-                  <td className="py-3.5 text-center">
-                    <span className="font-semibold text-emerald-600">94.2%</span>
-                  </td>
-                  <td className="py-3.5 text-right pr-2">
-                    <Badge variant="success" dot={true}>Running</Badge>
-                  </td>
-                </tr>
-
-                <tr className="hover:bg-slate-50/60 transition-colors">
-                  <td className="py-3.5 pl-2 font-medium text-slate-900">
-                    <div>Batch Beta - Pure Calculus & Vectors</div>
-                    <span className="text-[11px] text-slate-400">Tue & Fri (11:00 AM)</span>
-                  </td>
-                  <td className="py-3.5 text-slate-600">Dr. Alistair Vance</td>
-                  <td className="py-3.5 text-center font-semibold text-slate-800">28</td>
-                  <td className="py-3.5 text-center">
-                    <span className="font-semibold text-emerald-600">91.5%</span>
-                  </td>
-                  <td className="py-3.5 text-right pr-2">
-                    <Badge variant="success" dot={true}>Running</Badge>
-                  </td>
-                </tr>
-
-                <tr className="hover:bg-slate-50/60 transition-colors">
-                  <td className="py-3.5 pl-2 font-medium text-slate-900">
-                    <div>Batch Gamma - Organic & Analytical Chemistry</div>
-                    <span className="text-[11px] text-slate-400">Wed & Sat (01:30 PM)</span>
-                  </td>
-                  <td className="py-3.5 text-slate-600">Dr. Helen Brooks</td>
-                  <td className="py-3.5 text-center font-semibold text-slate-800">30</td>
-                  <td className="py-3.5 text-center">
-                    <span className="font-semibold text-blue-600">89.8%</span>
-                  </td>
-                  <td className="py-3.5 text-right pr-2">
-                    <Badge variant="success" dot={true}>Running</Badge>
-                  </td>
-                </tr>
-
-                <tr className="hover:bg-slate-50/60 transition-colors">
-                  <td className="py-3.5 pl-2 font-medium text-slate-900">
-                    <div>Batch Delta - Algorithms & Applied AI</div>
-                    <span className="text-[11px] text-slate-400">Thu & Sun (03:00 PM)</span>
-                  </td>
-                  <td className="py-3.5 text-slate-600">Eng. Dev Ray</td>
-                  <td className="py-3.5 text-center font-semibold text-slate-800">25</td>
-                  <td className="py-3.5 text-center">
-                    <span className="font-semibold text-emerald-600">96.0%</span>
-                  </td>
-                  <td className="py-3.5 text-right pr-2">
-                    <Badge variant="success" dot={true}>Running</Badge>
-                  </td>
-                </tr>
+                {/* [CHANGED] was four made-up batches; now the real classes from GET /admin/classes */}
+                {classes.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-6 text-center text-slate-500">
+                      {classesLoading ? 'Loading classes…' : 'No classes have been created yet.'}
+                    </td>
+                  </tr>
+                )}
+                {classes.map((c) => (
+                  <tr key={c.id} className="hover:bg-slate-50/60 transition-colors">
+                    <td className="py-3.5 pl-2 font-medium text-slate-900">
+                      <div>
+                        {c.batch} - {c.subject}
+                      </div>
+                      <span className="text-[11px] text-slate-400">
+                        {c.scheduleSummary ?? 'No timetable slot yet'} • {c.hall}
+                      </span>
+                    </td>
+                    <td className="py-3.5 text-slate-600">{c.teacherName}</td>
+                    <td className="py-3.5 text-center font-semibold text-slate-800">
+                      {c.enrolledCount}
+                      <span className="text-[11px] font-normal text-slate-400"> / {c.capacity}</span>
+                    </td>
+                    <td className="py-3.5 text-center">
+                      {c.attendanceRate != null ? (
+                        <span
+                          className={`font-semibold ${
+                            c.attendanceRate >= 90 ? 'text-emerald-600' : c.attendanceRate >= 75 ? 'text-blue-600' : 'text-rose-600'
+                          }`}
+                        >
+                          {c.attendanceRate}%
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td className="py-3.5 text-right pr-2">
+                      <Badge variant={c.status === 'ACTIVE' ? 'success' : 'neutral'} dot={true}>
+                        {c.status === 'ACTIVE' ? 'Running' : 'Closed'}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

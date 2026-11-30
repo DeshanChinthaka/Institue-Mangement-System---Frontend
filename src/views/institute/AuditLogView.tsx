@@ -17,6 +17,22 @@ export const AuditLogView: React.FC = () => {
     return matchesCat && matchesSearch;
   });
 
+  // [ADDED] real CSV export of the rows currently shown (was an alert)
+  const handleExport = () => {
+    const header = ['Timestamp', 'User', 'Role', 'Action', 'Category', 'IP Address', 'Status'];
+    const quote = (v: string) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = filteredLogs.map((l) =>
+      [l.timestamp, l.user, l.userRole, l.action, l.category, l.ipAddress, l.status].map(quote).join(',')
+    );
+    const blob = new Blob([[header.join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `audit-log-${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -30,7 +46,8 @@ export const AuditLogView: React.FC = () => {
         </div>
 
         <button
-          onClick={() => alert('Exporting full audit trail to CSV format...')}
+          onClick={handleExport} // [CHANGED]
+          disabled={filteredLogs.length === 0}
           className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm rounded-xl border border-slate-200 transition-all shadow-sm flex items-center gap-2 self-start sm:self-auto"
         >
           <Download className="w-4 h-4 text-slate-500" />
