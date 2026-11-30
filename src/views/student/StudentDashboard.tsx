@@ -25,6 +25,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onNavigate }
   const { sessions } = useAppSelector((state) => state.schedule);
   const { results } = useAppSelector((state) => state.exams);
   const { studentNotes } = useAppSelector((state) => state.materials);
+  // [ADDED] Metrics returned by GET /student/dashboard.
+  const { metrics: dashboardMetrics } = useAppSelector((state) => state.dashboard);
 
   const studentResults = results.filter((r) => r.studentId === currentUser.id || r.studentId === 'stu-1');
 
@@ -78,7 +80,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onNavigate }
         />
         <StatCard
           title="Attendance Rate"
-          value="94.2%"
+          value={dashboardMetrics.attendanceRate != null ? `${dashboardMetrics.attendanceRate}%` : '—'}
           change="Compliant"
           isPositive={true}
           subtitle="Above 85% requirement"
@@ -96,7 +98,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onNavigate }
         />
         <StatCard
           title="Personal Study Notes"
-          value={studentNotes.length}
+          value={dashboardMetrics.newNotes ?? studentNotes.length}
           subtitle="In your study notebook"
           icon={FileText}
           iconColor="text-purple-600"

@@ -1,7 +1,22 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react'; // [CHANGED] added useRef
 import { UploadCloud, FileText, Video, Link, Trash2, Download, Search, Plus } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '../../store';
-import { uploadMaterial, deleteMaterial, setMaterialSubjectFilter } from '../../store/materialsSlice';
+// [CHANGED] was: uploadMaterial, deleteMaterial (local-only actions)
+import { uploadMaterialApi, deleteMaterialApi, setMaterialSubjectFilter } from '../../store/materialsSlice';
+import { materialApi } from '../../api/services'; // [ADDED]
+import { errorMessage } from '../../api/client'; // [ADDED]
+import { StudyMaterial } from '../../types'; // [ADDED]
+
+// [ADDED] limits / file picker filters (the backend accepts up to 10 MB per upload)
+const MAX_BYTES = 10 * 1024 * 1024;
+const ACCEPT: Record<string, string> = {
+  pdf: '.pdf,application/pdf',
+  doc: '.doc,.docx,.txt,.ppt,.pptx',
+  video: 'video/*,.mp4',
+  link: '',
+};
+const formatBytes = (n: number) =>
+  n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / (1024 * 1024)).toFixed(1)} MB`;
 import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
 
@@ -18,27 +33,74 @@ export const MaterialsView: React.FC = () => {
   const [subject, setSubject] = useState('Quantum Physics');
   const [batch, setBatch] = useState('Batch Alpha (2026)');
   const [fileType, setFileType] = useState<'pdf' | 'doc' | 'video' | 'link'>('pdf');
-  const [fileSize, setFileSize] = useState('3.4 MB');
+  // [CHANGED] was a fake "simulated file size" text box. Now we keep the real file the teacher picks.
+  const [file, setFile] = useState<File | null>(null);
+  const [linkUrl, setLinkUrl] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const subjects = ['All', 'Quantum Physics', 'Pure Mathematics', 'Chemistry', 'Computer Science'];
 
-  const handleUpload = (e: React.FormEvent) => {
+  // [CHANGED] was dispatch(uploadMaterial({... downloadUrl: '#'})), which saved an entry with no file at all.
+  // Now: a file (or a link) is required, and it is sent to POST /teacher/materials as multipart form data.
+  const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title) return;
 
-    dispatch(
-      uploadMaterial({
-        title,
-        subject,
-        batch,
-        uploadedBy: currentUser.name,
-        fileSize,
-        fileType,
-        downloadUrl: '#',
-      })
-    );
-    setIsModalOpen(false);
-    setTitle('');
+    if (fileType === 'link') {
+      if (!linkUrl.trim()) {
+        setUploadError('Please enter the web link for this resource.');
+        return;
+      }
+    } else if (!file) {
+      setUploadError('Please attach a file before publishing.');
+      return;
+    } else if (file.size > MAX_BYTES) {
+      setUploadError('This file is larger than 10 MB. Please choose a smaller file.');
+      return;
+    }
+
+    const form = new FormData();
+    form.append('title', title);
+    form.append('subject', subject);
+    form.append('batch', batch);
+    form.append('fileType', fileType);
+    if (fileType === 'link') form.append('linkUrl', linkUrl.trim());
+    else if (file) form.append('file', file);
+
+    setSubmitting(true);
+    setUploadError(null);
+    try {
+      await dispatch(uploadMaterialApi(form)).unwrap();
+      setIsModalOpen(false);
+      setTitle('');
+      setFile(null);
+      setLinkUrl('');
+    } catch (err) {
+      setUploadError(errorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // [ADDED] real download (or open the link) instead of alert('Downloading ...')
+  const handleDownload = async (item: StudyMaterial) => {
+    try {
+      await materialApi.openOrDownload(item);
+    } catch (err) {
+      alert(errorMessage(err));
+    }
+  };
+
+  // [ADDED] DELETE /teacher/materials/{id}
+  const handleDelete = async (id: string) => {
+    if (!window.confirm('Delete this material?')) return;
+    try {
+      await dispatch(deleteMaterialApi(id)).unwrap();
+    } catch (err) {
+      alert(errorMessage(err));
+    }
   };
 
   const filteredMaterials = materials.filter((m) => {
@@ -140,7 +202,7 @@ export const MaterialsView: React.FC = () => {
               <span className="text-[11px] text-slate-400">Date: {item.uploadDate}</span>
               <div className="flex items-center gap-1.5">
                 <button
-                  onClick={() => alert(`Downloading: ${item.title}`)}
+                  onClick={() => handleDownload(item)} // [CHANGED]
                   className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
                   title="Download"
                 >
@@ -148,7 +210,7 @@ export const MaterialsView: React.FC = () => {
                 </button>
                 {currentUser.role === 'teacher' && (
                   <button
-                    onClick={() => dispatch(deleteMaterial(item.id))}
+                    onClick={() => handleDelete(item.id)} // [CHANGED]
                     className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                     title="Delete"
                   >
@@ -222,9 +284,11 @@ export const MaterialsView: React.FC = () => {
               </label>
               <select
                 value={fileType}
-                onChange={(e) =>
-                  setFileType(e.target.value as 'pdf' | 'doc' | 'video' | 'link')
-                }
+                onChange={(e) => {
+                  setFileType(e.target.value as 'pdf' | 'doc' | 'video' | 'link');
+                  setFile(null); // [ADDED] a PDF picked earlier must not be sent as a video
+                  setUploadError(null);
+                }}
                 className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               >
                 <option value="pdf">PDF Document</option>
@@ -233,29 +297,62 @@ export const MaterialsView: React.FC = () => {
                 <option value="link">Web Resource Link</option>
               </select>
             </div>
+            {/* [CHANGED] was "Simulated File Size". Now: the web address for "link" materials, otherwise the real size */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Simulated File Size
+                {fileType === 'link' ? 'Web Link *' : 'File Size'}
               </label>
-              <input
-                type="text"
-                value={fileSize}
-                onChange={(e) => setFileSize(e.target.value)}
-                className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-              />
+              {fileType === 'link' ? (
+                <input
+                  type="url"
+                  placeholder="https://..."
+                  value={linkUrl}
+                  onChange={(e) => setLinkUrl(e.target.value)}
+                  className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                />
+              ) : (
+                <input
+                  type="text"
+                  readOnly
+                  value={file ? formatBytes(file.size) : 'No file selected'}
+                  className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-500"
+                />
+              )}
             </div>
           </div>
 
-          {/* Drag & Drop Simulation Box */}
-          <div className="p-6 border-2 border-dashed border-slate-200 rounded-2xl text-center hover:border-indigo-400 bg-slate-50/50 cursor-pointer transition-colors">
-            <UploadCloud className="w-8 h-8 text-indigo-500 mx-auto" />
-            <p className="text-xs font-semibold text-slate-700 mt-2">
-              Click to select file or drop here
-            </p>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Supports PDF, MP4, DOCX up to 250MB
-            </p>
-          </div>
+          {/* [CHANGED] real file picker. Before, this box was decorative and did nothing. */}
+          {fileType !== 'link' && (
+            <div
+              onClick={() => fileInputRef.current?.click()}
+              className="p-6 border-2 border-dashed border-slate-200 rounded-2xl text-center hover:border-indigo-400 bg-slate-50/50 cursor-pointer transition-colors"
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={ACCEPT[fileType]}
+                className="hidden"
+                onChange={(e) => {
+                  setFile(e.target.files?.[0] ?? null);
+                  setUploadError(null);
+                }}
+              />
+              <UploadCloud className="w-8 h-8 text-indigo-500 mx-auto" />
+              <p className="text-xs font-semibold text-slate-700 mt-2">
+                {file ? file.name : 'Click to select a file'}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {file ? formatBytes(file.size) : 'Supports PDF, MP4, DOCX up to 10 MB'}
+              </p>
+            </div>
+          )}
+
+          {/* [ADDED] validation / server errors */}
+          {uploadError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-700">
+              {uploadError}
+            </div>
+          )}
 
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
             <button
@@ -267,9 +364,10 @@ export const MaterialsView: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md shadow-indigo-600/20"
+              disabled={submitting} // [ADDED]
+              className="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md shadow-indigo-600/20 disabled:opacity-60"
             >
-              Publish Resource
+              {submitting ? 'Uploading…' : 'Publish Resource'} {/* [CHANGED] */}
             </button>
           </div>
         </form>

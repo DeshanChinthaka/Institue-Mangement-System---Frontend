@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { BellRing, Plus, Pin, Trash2, Users, Search, Megaphone } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '../../store';
+// [CHANGED] was: addAnnouncement, deleteAnnouncement, togglePinAnnouncement (local-only actions)
 import {
-  addAnnouncement,
-  deleteAnnouncement,
-  togglePinAnnouncement,
+  createAnnouncementApi,
+  deleteAnnouncementApi,
+  togglePinApi,
   setFilterAudience,
 } from '../../store/announcementsSlice';
+import { errorMessage } from '../../api/client'; // [ADDED]
 import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
 
@@ -25,24 +27,45 @@ export const TeacherAnnouncementsView: React.FC = () => {
   const [priority, setPriority] = useState<'High' | 'Normal' | 'Low'>('Normal');
   const [pinned, setPinned] = useState(false);
 
-  const handlePost = (e: React.FormEvent) => {
+  // [ADDED] admin and teacher post to different URLs
+  const apiRole: 'institute' | 'teacher' = currentUser.role === 'institute' ? 'institute' : 'teacher';
+
+  // [CHANGED] was dispatch(addAnnouncement(...)) -> now POST /teacher/announcements (saved in the database)
+  const handlePost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !content) return;
 
-    dispatch(
-      addAnnouncement({
-        title,
-        content,
-        author: currentUser.name,
-        authorRole: currentUser.role,
-        targetAudience,
-        priority,
-        pinned,
-      })
-    );
-    setIsModalOpen(false);
-    setTitle('');
-    setContent('');
+    try {
+      await dispatch(
+        createAnnouncementApi({
+          role: apiRole,
+          announcement: { title, content, targetAudience, priority, pinned },
+        })
+      ).unwrap();
+      setIsModalOpen(false);
+      setTitle('');
+      setContent('');
+    } catch (err) {
+      alert(errorMessage(err)); // [ADDED] show the backend's message instead of failing silently
+    }
+  };
+
+  // [ADDED] DELETE /announcements/{id}
+  const handleDelete = async (id: string) => {
+    try {
+      await dispatch(deleteAnnouncementApi({ role: apiRole, id })).unwrap();
+    } catch (err) {
+      alert(errorMessage(err));
+    }
+  };
+
+  // [ADDED] PATCH /announcements/{id}/pin
+  const handleTogglePin = async (id: string) => {
+    try {
+      await dispatch(togglePinApi({ role: apiRole, id })).unwrap();
+    } catch (err) {
+      alert(errorMessage(err));
+    }
   };
 
   const filteredAnnouncements = announcements.filter((a) => {
@@ -139,14 +162,14 @@ export const TeacherAnnouncementsView: React.FC = () => {
 
               <div className="flex items-center gap-1 text-slate-400">
                 <button
-                  onClick={() => dispatch(togglePinAnnouncement(ann.id))}
+                  onClick={() => handleTogglePin(ann.id)} // [CHANGED]
                   className="p-1.5 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
                   title="Toggle Pin"
                 >
                   <Pin className="w-4 h-4" />
                 </button>
                 <button
-                  onClick={() => dispatch(deleteAnnouncement(ann.id))}
+                  onClick={() => handleDelete(ann.id)} // [CHANGED]
                   className="p-1.5 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                   title="Delete"
                 >

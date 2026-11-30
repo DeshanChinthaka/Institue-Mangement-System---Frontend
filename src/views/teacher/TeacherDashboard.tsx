@@ -26,6 +26,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onNavigate }
   const { sessions } = useAppSelector((state) => state.schedule);
   const { students, records } = useAppSelector((state) => state.attendance);
   const { exams } = useAppSelector((state) => state.exams);
+  // [ADDED] Metrics returned by GET /teacher/dashboard.
+  const { metrics: dashboardMetrics } = useAppSelector((state) => state.dashboard);
 
   const teacherSessions = sessions.filter((s) => s.teacherId === currentUser.id);
 
@@ -69,7 +71,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onNavigate }
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Classes This Week"
-          value={teacherSessions.length || 4}
+          value={dashboardMetrics.classesToday ?? teacherSessions.length}
           subtitle="Physics & Quantum mechanics"
           icon={Calendar}
           iconColor="text-blue-600"
@@ -88,14 +90,14 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onNavigate }
         <StatCard
           title="Exams Created"
           value={exams.length}
-          subtitle="1 pending grading review"
+          subtitle={dashboardMetrics.marksPending ?? 'Grading status unavailable'}
           icon={Award}
           iconColor="text-purple-600"
           iconBg="bg-purple-50"
         />
         <StatCard
           title="Batch Attendance Rate"
-          value="94.2%"
+          value={dashboardMetrics.avgAttendance ?? '—'}
           change="Consistent"
           isPositive={true}
           subtitle="Daily register synced"

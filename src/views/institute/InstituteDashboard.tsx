@@ -25,6 +25,8 @@ export const InstituteDashboard: React.FC<InstituteDashboardProps> = ({ onNaviga
   const { students } = useAppSelector((state) => state.attendance);
   const { staff, auditLogs } = useAppSelector((state) => state.institute);
   const { invoices } = useAppSelector((state) => state.fees);
+  // [ADDED] Metrics returned by GET /admin/dashboard.
+  const { metrics: dashboardMetrics, loading: dashboardLoading } = useAppSelector((state) => state.dashboard);
 
   const totalRevenueCollected = invoices
     .filter((inv) => inv.status === 'Paid')
@@ -50,7 +52,7 @@ export const InstituteDashboard: React.FC<InstituteDashboardProps> = ({ onNaviga
             Academic Operations & Institute Analytics
           </h2>
           <p className="text-sm text-indigo-100/90 mt-2 leading-relaxed">
-            Welcome back, Dr. Alistair Vance. You have 5 active batches running smoothly today with 92.7% institutional attendance.
+            {dashboardLoading ? 'Loading institute metrics...' : 'Institute overview and academic performance metrics.'}
           </p>
         </div>
 
@@ -79,7 +81,7 @@ export const InstituteDashboard: React.FC<InstituteDashboardProps> = ({ onNaviga
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Total Enrolled Students"
-          value={students.length * 28 + 4}
+          value={dashboardMetrics.totalEnrolledStudents ?? students.length * 28 + 4}
           change="8.4% this term"
           isPositive={true}
           subtitle="Across STEM & Advanced batches"
@@ -89,7 +91,7 @@ export const InstituteDashboard: React.FC<InstituteDashboardProps> = ({ onNaviga
         />
         <StatCard
           title="Active Faculty & Staff"
-          value={staff.length}
+          value={dashboardMetrics.activeStaff ?? staff.length}
           subtitle="All departments verified"
           icon={Users}
           iconColor="text-blue-600"
@@ -97,8 +99,8 @@ export const InstituteDashboard: React.FC<InstituteDashboardProps> = ({ onNaviga
         />
         <StatCard
           title="Term Fee Collections"
-          value={`Rs. ${totalRevenueCollected.toLocaleString()}`}
-          change={`Rs. ${pendingRevenue.toLocaleString()} pending`}
+          value={`Rs. ${(dashboardMetrics.totalRevenueCollected ?? totalRevenueCollected).toLocaleString()}`}
+          change={`Rs. ${(dashboardMetrics.pendingRevenue ?? pendingRevenue).toLocaleString()} pending`}
           isPositive={false}
           subtitle="94.2% collection rate"
           icon={CreditCard}
@@ -107,7 +109,7 @@ export const InstituteDashboard: React.FC<InstituteDashboardProps> = ({ onNaviga
         />
         <StatCard
           title="Average Attendance"
-          value={`${avgAttendance}%`}
+          value={`${dashboardMetrics.avgAttendance ?? avgAttendance}%`}
           change="2.1% this week"
           isPositive={true}
           subtitle="Monitored daily via QR & manual"

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '../../store';
 import { logout, setLanguage } from '../../store/authSlice';
+import { markAllRead } from '../../store/notificationsSlice'; // [ADDED]
 
 interface HeaderProps {
   onToggleSidebar?: () => void;
@@ -18,6 +19,20 @@ export const Header: React.FC<HeaderProps> = () => {
   const dispatch = useAppDispatch();
   const { currentUser, activeLanguage } = useAppSelector((state) => state.auth);
   const announcements = useAppSelector((state) => state.announcements.announcements);
+  // [ADDED] server notifications + which announcements were already read
+  const { items: notifications, readAnnouncementIds } = useAppSelector((state) => state.notifications);
+  const unreadCount =
+    notifications.filter((n) => n.status !== 'READ').length +
+    announcements.filter((a) => !readAnnouncementIds.includes(a.id)).length;
+
+  // [ADDED] "Mark all as read": saves to the backend and remembers the announcements as read
+  const handleMarkAllRead = async () => {
+    try {
+      await dispatch(markAllRead()).unwrap();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Could not mark notifications as read');
+    }
+  };
 
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
@@ -107,7 +122,10 @@ export const Header: React.FC<HeaderProps> = () => {
             className="relative p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
           >
             <Bell className="w-4 h-4" />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full" />
+            {/* [CHANGED] the red dot only shows while something is unread */}
+            {unreadCount > 0 && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full" />
+            )}
           </button>
 
           {isNotifOpen && (
@@ -116,13 +134,42 @@ export const Header: React.FC<HeaderProps> = () => {
                 <span className="text-xs font-bold text-slate-900">
                   Broadcasts & Alerts
                 </span>
-                <span className="text-[11px] text-indigo-600 font-medium cursor-pointer hover:underline">
+                {/* [CHANGED] was a plain <span> with no click handler */}
+                <button
+                  type="button"
+                  onClick={handleMarkAllRead}
+                  disabled={unreadCount === 0}
+                  className="text-[11px] text-indigo-600 font-medium hover:underline disabled:text-slate-300 disabled:no-underline disabled:cursor-default"
+                >
                   Mark all as read
-                </span>
+                </button>
               </div>
               <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto mt-2">
+                {/* [ADDED] alerts from the server (attendance / fee notices) */}
+                {notifications.slice(0, 3).map((n) => (
+                  <div
+                    key={n.id}
+                    className={`py-2.5 hover:bg-slate-50/80 px-2 rounded-lg transition-colors ${
+                      n.status === 'READ' ? 'opacity-60' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
+                        {n.type}
+                      </span>
+                      <span className="text-[10px] text-slate-400">{n.timestamp}</span>
+                    </div>
+                    <p className="text-xs font-semibold text-slate-800 mt-1 line-clamp-1">{n.title}</p>
+                    <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">{n.body}</p>
+                  </div>
+                ))}
                 {announcements.slice(0, 3).map((ann) => (
-                  <div key={ann.id} className="py-2.5 hover:bg-slate-50/80 px-2 rounded-lg transition-colors">
+                  <div
+                    key={ann.id}
+                    className={`py-2.5 hover:bg-slate-50/80 px-2 rounded-lg transition-colors ${
+                      readAnnouncementIds.includes(ann.id) ? 'opacity-60' : ''
+                    }`} /* [CHANGED] read announcements are dimmed */
+                  >
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
                         {ann.priority} Priority

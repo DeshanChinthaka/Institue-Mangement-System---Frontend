@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { Award, Plus, Calendar, Clock, MapPin, Check, Edit2, Search } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '../../store';
-import { addExam, updateExamMarks } from '../../store/examsSlice';
+// [CHANGED] was: addExam, updateExamMarks (local-only actions)
+import { createExamApi, recordMarkApi } from '../../store/examsSlice';
+import { errorMessage } from '../../api/client'; // [ADDED]
 import { Exam, ExamResult } from '../../types';
 import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
@@ -31,26 +33,31 @@ export const ExamsAndMarksView: React.FC = () => {
   const [gradeMarks, setGradeMarks] = useState(90);
   const [gradeFeedback, setGradeFeedback] = useState('Good performance');
 
-  const handleCreateExam = (e: React.FormEvent) => {
+  // [CHANGED] was dispatch(addExam(...)) -> now POST /teacher/exams (saved in the database)
+  const handleCreateExam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle) return;
 
-    dispatch(
-      addExam({
-        title: newTitle,
-        subject: newSubject,
-        batch: newBatch,
-        date: newDate,
-        startTime: newTime,
-        durationMinutes: Number(newDuration),
-        totalMarks: Number(newTotalMarks),
-        passingMarks: Number(newPassingMarks),
-        room: newRoom,
-        status: 'Upcoming',
-      })
-    );
-    setIsCreateModalOpen(false);
-    setNewTitle('');
+    try {
+      await dispatch(
+        createExamApi({
+          title: newTitle,
+          subject: newSubject,
+          batch: newBatch,
+          date: newDate,
+          startTime: newTime,
+          durationMinutes: Number(newDuration),
+          totalMarks: Number(newTotalMarks),
+          passingMarks: Number(newPassingMarks),
+          room: newRoom,
+          status: 'Upcoming',
+        })
+      ).unwrap();
+      setIsCreateModalOpen(false);
+      setNewTitle('');
+    } catch (err) {
+      alert(errorMessage(err)); // [ADDED]
+    }
   };
 
   const handleOpenGrading = (exam: Exam) => {
@@ -58,42 +65,25 @@ export const ExamsAndMarksView: React.FC = () => {
     setIsGradeModalOpen(true);
   };
 
-  const handleSaveGrade = (e: React.FormEvent) => {
+  // [CHANGED] was dispatch(updateExamMarks(...)) -> now POST /teacher/exams/{id}/results.
+  // The backend calculates grade / percentage / rank and returns the saved result.
+  const handleSaveGrade = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeExam) return;
 
-    const student = students.find((s) => s.id === gradeStudentId);
-    const marks = Number(gradeMarks);
-    const percentage = Math.round((marks / activeExam.totalMarks) * 100);
-    const gradeLetter =
-      percentage >= 90
-        ? 'A+'
-        : percentage >= 80
-        ? 'A'
-        : percentage >= 70
-        ? 'B'
-        : percentage >= 60
-        ? 'C'
-        : 'F';
-
-    dispatch(
-      updateExamMarks({
-        id: `res-${Date.now()}`,
-        examId: activeExam.id,
-        examTitle: activeExam.title,
-        studentId: gradeStudentId,
-        studentName: student ? student.name : 'Alex Morgan',
-        subject: activeExam.subject,
-        marksObtained: marks,
-        totalMarks: activeExam.totalMarks,
-        grade: gradeLetter,
-        percentage,
-        rank: 1,
-        feedback: gradeFeedback,
-        date: new Date().toISOString().split('T')[0],
-      })
-    );
-    setIsGradeModalOpen(false);
+    try {
+      await dispatch(
+        recordMarkApi({
+          examId: activeExam.id,
+          studentId: gradeStudentId,
+          marks: Number(gradeMarks),
+          feedback: gradeFeedback,
+        })
+      ).unwrap();
+      setIsGradeModalOpen(false);
+    } catch (err) {
+      alert(errorMessage(err)); // [ADDED]
+    }
   };
 
   return (

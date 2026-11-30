@@ -9,6 +9,8 @@ import announcementsReducer from './announcementsSlice';
 import chatReducer from './chatSlice';
 import materialsReducer from './materialsSlice';
 import instituteReducer from './instituteSlice';
+import notificationsReducer from './notificationsSlice'; // [ADDED]
+import dashboardReducer from './dashboardSlice'; // [ADDED]
 
 export const store = configureStore({
   reducer: {
@@ -21,6 +23,8 @@ export const store = configureStore({
     chat: chatReducer,
     materials: materialsReducer,
     institute: instituteReducer,
+    notifications: notificationsReducer, // [ADDED]
+    dashboard: dashboardReducer, // [ADDED]
   },
 });
 
