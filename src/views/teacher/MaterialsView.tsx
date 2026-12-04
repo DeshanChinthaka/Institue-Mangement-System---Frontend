@@ -7,8 +7,8 @@ import { materialApi } from '../../api/services'; // [ADDED]
 import { errorMessage } from '../../api/client'; // [ADDED]
 import { StudyMaterial } from '../../types'; // [ADDED]
 
-// [ADDED] limits / file picker filters (the backend accepts up to 10 MB per upload)
-const MAX_BYTES = 10 * 1024 * 1024;
+// [CHANGED] the backend now accepts up to 4 MB per upload (free hosting limits)
+const MAX_BYTES = 4 * 1024 * 1024;
 const ACCEPT: Record<string, string> = {
   pdf: '.pdf,application/pdf',
   doc: '.doc,.docx,.txt,.ppt,.pptx',
@@ -57,7 +57,7 @@ export const MaterialsView: React.FC = () => {
       setUploadError('Please attach a file before publishing.');
       return;
     } else if (file.size > MAX_BYTES) {
-      setUploadError('This file is larger than 10 MB. Please choose a smaller file.');
+      setUploadError('This file is larger than 4 MB. Please compress it or share it as a link.');
       return;
     }
 
@@ -342,7 +342,7 @@ export const MaterialsView: React.FC = () => {
                 {file ? file.name : 'Click to select a file'}
               </p>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                {file ? formatBytes(file.size) : 'Supports PDF, MP4, DOCX up to 10 MB'}
+                {file ? formatBytes(file.size) : 'Supports PDF, MP4, DOCX up to 4 MB'}
               </p>
             </div>
           )}
